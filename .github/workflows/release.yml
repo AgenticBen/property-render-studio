@@ -1,0 +1,49 @@
+name: Package skill
+
+# Tag a release and this builds the installable zip.
+#
+#   git tag v1.0.1 && git push origin v1.0.1
+#
+# The zip contains exactly one top-level folder, property-render-studio/, which is
+# the shape both Claude and ChatGPT expect when you upload a skill.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build property-render-studio.zip
+        run: |
+          mkdir -p dist/property-render-studio
+          rsync -a \
+            --exclude='.git' \
+            --exclude='.github' \
+            --exclude='dist' \
+            --exclude='__pycache__' \
+            --exclude='.DS_Store' \
+            ./ dist/property-render-studio/
+          cd dist && zip -qr ../property-render-studio.zip property-render-studio
+          unzip -l ../property-render-studio.zip | head -20
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: property-render-studio.zip
+          generate_release_notes: true
+
+      - name: Upload artifact
+        if: "!startsWith(github.ref, 'refs/tags/')"
+        uses: actions/upload-artifact@v4
+        with:
+          name: property-render-studio
+          path: property-render-studio.zip

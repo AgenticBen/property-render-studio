@@ -1,0 +1,33 @@
+{
+  "_comment": "Element library. Every footprint is real feet, so nothing needs 'auto-scaling' - the terrain is georeferenced and these sit on it at true size. Add concepts by copying a block.",
+  "units": "feet",
+  "elements": {
+    "lodge":          {"label": "Lodge / barndominium", "kind": "box", "w": 80,  "d": 40,  "h": 26, "color": "#8a8f94", "roof": "gable"},
+    "equipment_barn": {"label": "Equipment barn",       "kind": "box", "w": 100, "d": 60,  "h": 24, "color": "#8a8f94", "roof": "gable"},
+    "horse_barn":     {"label": "Horse barn",           "kind": "box", "w": 120, "d": 40,  "h": 22, "color": "#8a8f94", "roof": "gable"},
+    "covered_arena":  {"label": "Covered arena",        "kind": "box", "w": 200, "d": 100, "h": 30, "color": "#9aa0a5", "roof": "arch"},
+    "guest_cabin":    {"label": "Guest cabin",          "kind": "box", "w": 32,  "d": 24,  "h": 18, "color": "#8a8f94", "roof": "gable"},
+    "pavilion":       {"label": "Pavilion",             "kind": "box", "w": 40,  "d": 30,  "h": 16, "color": "#9aa0a5", "roof": "hip"},
+    "skinning_shed":  {"label": "Skinning shed",        "kind": "box", "w": 24,  "d": 20,  "h": 14, "color": "#8a8f94", "roof": "shed"},
+    "deer_stand":     {"label": "Deer stand",           "kind": "box", "w": 6,   "d": 6,   "h": 16, "color": "#7b7f84", "roof": "flat"},
+    "dock":           {"label": "Dock",                 "kind": "box", "w": 24,  "d": 8,   "h": 2,  "color": "#a08a63", "roof": "none"},
+    "fire_pit":       {"label": "Fire pit / gathering", "kind": "disc","r": 18,  "h": 1,   "color": "#a08a63"},
+    "pond":           {"kind": "water",   "label": "Pond",           "color": "#3d6f9e", "note": "drawn as a polygon; fills to the chosen contour"},
+    "dam":            {"kind": "berm",    "label": "Dam",            "color": "#8a6a3b", "crest_w": 12},
+    "driveway":       {"kind": "ribbon",  "label": "Driveway",       "color": "#b9a888", "width": 14},
+    "trail":          {"kind": "ribbon",  "label": "Trail",          "color": "#a89878", "width": 8},
+    "fence":          {"kind": "line",    "label": "Fence",          "color": "#6b6f74", "height": 4},
+    "paddock":        {"kind": "polygon", "label": "Paddock",        "color": "#8fae74", "fenced": true},
+    "food_plot":      {"kind": "polygon", "label": "Food plot",      "color": "#7fa055"},
+    "putting_green":  {"kind": "polygon", "label": "Putting green",  "color": "#6f9e58"},
+    "fall_zone":      {"kind": "polygon", "label": "Shot fall zone", "color": "#d8a44a", "opacity": 0.25}
+  },
+  "concepts": {
+    "gentlemans_farm":   {"label": "Gentleman's farm",   "elements": ["lodge","equipment_barn","horse_barn","paddock","pond","dam","dock","driveway","trail","food_plot","deer_stand","fall_zone","fire_pit","fence"]},
+    "equestrian_village":{"label": "Equestrian village", "elements": ["horse_barn","covered_arena","paddock","driveway","trail","fence","pond","guest_cabin"]},
+    "hunting_preserve":  {"label": "Hunting preserve",   "elements": ["lodge","skinning_shed","food_plot","deer_stand","trail","pond","driveway"]},
+    "family_compound":   {"label": "Family compound",    "elements": ["lodge","guest_cabin","pavilion","pond","driveway","trail","fire_pit"]},
+    "golf_retreat":      {"label": "Golf retreat",       "elements": ["lodge","putting_green","pond","trail","driveway"]},
+    "putting_green_only":{"label": "Backyard putting green","elements": ["putting_green","fence"]}
+  }
+}

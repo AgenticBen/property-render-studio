@@ -1,0 +1,338 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__NAME__ — Property Render Studio</title>
+<style>
+:root{--ink:#12100d;--ink2:#4d4a44;--ink3:#847f75;--panel:rgba(255,253,249,.95);
+--line:#e0d9cb;--acc:#2f5d50;--warn:#fab219;--crit:#d03b3b;--good:#0ca30c;
+--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+--sans:system-ui,-apple-system,"Segoe UI",Inter,Roboto,sans-serif;}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;font-family:var(--sans);color:var(--ink);background:#d9e6f2}
+#app{position:fixed;inset:0}canvas{display:block}
+.panel{position:fixed;background:var(--panel);backdrop-filter:blur(12px);border:1px solid var(--line);
+border-radius:14px;box-shadow:0 2px 6px rgba(0,0,0,.07),0 14px 40px -18px rgba(0,0,0,.35)}
+#topbar{left:50%;transform:translateX(-50%);top:12px;display:flex;align-items:center;gap:10px;
+padding:8px 10px 8px 14px;z-index:30}
+#topbar .nm{font-weight:700;font-size:14px;letter-spacing:-.02em}
+#topbar .tag{font-family:var(--mono);font-size:9px;letter-spacing:.12em;color:var(--ink3);
+border:1px solid var(--line);padding:2px 7px;border-radius:20px}
+#menubtn{border:1px solid var(--line);background:#fff;border-radius:9px;padding:6px 12px;cursor:pointer;
+font-family:var(--mono);font-size:11px;letter-spacing:.06em;color:var(--ink2)}
+#menubtn:hover{border-color:var(--ink3);color:var(--ink)}
+#menu{position:absolute;top:46px;right:0;width:250px;background:#fff;border:1px solid var(--line);
+border-radius:12px;box-shadow:0 18px 44px -14px rgba(0,0,0,.4);padding:6px;display:none}
+#menu.open{display:block}
+#menu button{display:block;width:100%;text-align:left;border:0;background:none;padding:9px 11px;
+border-radius:8px;font:inherit;font-size:13px;cursor:pointer;color:var(--ink2)}
+#menu button:hover{background:#f3f0e9;color:var(--ink)}
+#menu hr{border:0;border-top:1px solid var(--line);margin:5px 8px}
+#menu .mh{font-family:var(--mono);font-size:9px;letter-spacing:.13em;color:var(--ink3);padding:8px 11px 3px}
+#left{left:14px;top:74px;bottom:60px;width:282px;padding:14px;overflow-y:auto;z-index:20}
+#right{right:14px;top:74px;bottom:60px;width:256px;padding:14px;overflow-y:auto;z-index:20}
+h4{font-size:10px;font-family:var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink3);margin:16px 0 6px}
+h4:first-child{margin-top:0}
+.stat{display:flex;justify-content:space-between;font-size:12px;color:var(--ink2);padding:3px 0}
+.stat b{font-family:var(--mono);color:var(--ink)}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{font-size:11.5px;padding:5px 9px;border-radius:20px;border:1px solid var(--line);background:#fff;
+color:var(--ink2);cursor:pointer;font-family:inherit}
+.chip:hover{border-color:var(--ink3);color:var(--ink)}
+.chip.on{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.concept{margin-bottom:11px}.concept h4{margin:0 0 5px}
+.kit{border:1px solid var(--line);border-radius:11px;background:#fff;padding:10px 12px;margin-bottom:7px}
+.kit .kt{font-weight:650;font-size:13px}
+.kit .kb{font-size:11.5px;color:var(--ink3);line-height:1.45;margin:3px 0 8px}
+.kit button{width:100%;padding:7px;border-radius:8px;border:1px solid var(--acc);background:#fff;
+color:var(--acc);font-family:var(--mono);font-size:10px;letter-spacing:.07em;cursor:pointer;font-weight:700}
+.kit button:hover{background:#eef4f1}
+.kit button.on{background:var(--acc);color:#fff}
+button.act{width:100%;padding:9px;border-radius:9px;border:1px solid var(--line);background:#fff;
+font-family:var(--mono);font-size:11px;letter-spacing:.06em;cursor:pointer;color:var(--ink2);margin-top:6px}
+button.act:hover{border-color:var(--ink3);color:var(--ink)}
+button.prim{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:700}
+.views{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.views button{padding:7px;border-radius:8px;border:1px solid var(--line);background:#fff;font-size:11px;
+cursor:pointer;font-family:inherit;color:var(--ink2)}
+.views button:hover{border-color:var(--ink3)}
+.prow{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px;padding:5px 8px;
+border:1px solid var(--line);border-radius:8px;background:#fff;margin-bottom:4px}
+.prow i{color:var(--ink3);font-style:normal;font-size:10.5px}
+.prow button{border:0;background:none;color:var(--crit);cursor:pointer;font-size:13px;padding:0 2px}
+.empty{font-size:11.5px;color:var(--ink3);line-height:1.5}
+#bstatus{font-size:11px;line-height:1.55;padding:9px 11px;border-radius:9px;margin:10px 0 4px}
+#bstatus.warn{background:#fdf3dd;border:1px solid #f0d79a;color:#7a5a0e}
+#bstatus.ok{background:#e6f5e6;border:1px solid #b6e0b6;color:#0a7a0a}
+label.row{display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--ink2);margin:7px 0;gap:8px}
+input[type=range]{width:104px;accent-color:var(--acc)}
+#treedensv{font-family:var(--mono);font-size:10.5px;white-space:nowrap}
+input[type=checkbox]{accent-color:var(--acc);width:15px;height:15px}
+#hud{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;font-family:var(--mono);font-size:11.5px;
+background:rgba(18,16,13,.82);color:#fff;padding:7px 15px;border-radius:20px;letter-spacing:.05em;z-index:22}
+#scalewrap{position:fixed;left:18px;bottom:14px;z-index:22;background:rgba(255,253,249,.92);
+border:1px solid var(--line);border-radius:10px;padding:7px 11px}
+#scalebar{height:7px;border-left:2px solid var(--ink);border-right:2px solid var(--ink);
+border-bottom:2px solid var(--ink);min-width:40px;transition:width .12s}
+#scaletext{font-family:var(--mono);font-size:11px;color:var(--ink2);margin-top:4px;text-align:center}
+#labels{position:fixed;inset:0;pointer-events:none;z-index:15}
+.lbl{position:absolute;transform:translate(-50%,-100%);background:rgba(18,16,13,.86);color:#fff;
+font-size:11px;padding:3px 8px;border-radius:14px;white-space:nowrap;font-family:var(--sans)}
+.lbl:after{content:"";position:absolute;left:50%;top:100%;transform:translateX(-50%);
+border:5px solid transparent;border-top-color:rgba(18,16,13,.86)}
+#toast{position:fixed;left:50%;transform:translateX(-50%) translateY(-14px);top:70px;background:var(--ink);
+color:#fff;font-size:12.5px;padding:9px 16px;border-radius:20px;opacity:0;transition:.24s;pointer-events:none;z-index:40}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.modal{position:fixed;inset:0;background:rgba(18,16,13,.72);display:none;place-items:center;z-index:50;padding:22px}
+.modal.open{display:grid}
+.sheet{background:#fffdf9;border-radius:16px;max-width:1000px;width:100%;max-height:92vh;overflow:auto;padding:22px}
+.sheet.narrow{max-width:560px}
+.sheet h2{margin:0 0 4px;font-size:19px}
+.sheet p{margin:0 0 13px;font-size:13px;color:var(--ink2);line-height:1.6}
+.sheet img{width:100%;border-radius:11px;border:1px solid var(--line);display:block}
+.sheet ol,.sheet ul{font-size:13px;color:var(--ink2);line-height:1.65;padding-left:20px}
+.sheet li{margin-bottom:7px}
+.sheet input[type=text],.sheet input[type=password]{width:100%;padding:10px;border-radius:9px;
+border:1px solid var(--line);font:inherit;font-size:13px}
+textarea{width:100%;height:260px;font-family:var(--mono);font-size:11px;line-height:1.5;padding:12px;
+border-radius:11px;border:1px solid var(--line);background:#16171a;color:#dfe6e9;resize:vertical;margin-top:10px}
+#pastebox{height:110px;background:#fff;color:var(--ink)}
+.sheetrow{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.sheetrow button,.sheetrow a{flex:1;min-width:130px;text-align:center;padding:10px;border-radius:9px;
+border:1px solid var(--line);background:#fff;font-family:var(--mono);font-size:11px;letter-spacing:.06em;
+cursor:pointer;text-decoration:none;color:var(--ink2)}
+.sheetrow .prim{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:700}
+.note{background:#fdf3dd;border:1px solid #f0d79a;color:#7a5a0e;border-radius:10px;padding:11px 13px;
+font-size:12.5px;line-height:1.55;margin:12px 0}
+.filebtn{display:block;border:2px dashed var(--acc);border-radius:11px;padding:16px;text-align:center;
+color:var(--acc);font-family:var(--mono);font-size:11px;letter-spacing:.07em;cursor:pointer;margin:10px 0}
+#loading{position:fixed;inset:0;display:grid;place-items:center;background:#d9e6f2;z-index:99;
+font-family:var(--mono);font-size:12px;color:var(--ink2);letter-spacing:.08em;text-align:center;padding:30px}
+body.dropping:after{content:"DROP YOUR BOUNDARY FILE TO SET THE REAL PROPERTY LINE";position:fixed;inset:12px;
+border:3px dashed var(--acc);border-radius:18px;background:rgba(47,93,80,.14);display:grid;place-items:center;
+font-family:var(--mono);font-size:14px;color:var(--acc);z-index:60;letter-spacing:.1em}
+.hint{font-size:11px;line-height:1.45;color:var(--ink2);margin:-2px 0 8px;padding:0 2px}
+.autobox{display:grid;gap:5px;margin-bottom:4px}
+.autobox button{padding:8px;border-radius:9px;border:1px solid var(--acc);background:#fff;color:var(--acc);
+font-family:var(--mono);font-size:10.5px;letter-spacing:.05em;cursor:pointer;font-weight:700;text-align:left;padding-left:12px}
+.autobox button:hover{background:var(--acc);color:#fff}
+.shotbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px;font-size:12.5px;color:var(--ink2)}
+.shotbar label{display:flex;gap:6px;align-items:center}
+.shotbar select{padding:7px 9px;border-radius:8px;border:1px solid var(--line);font:inherit;font-size:12.5px;background:#fff}
+.galitem{display:grid;grid-template-columns:150px 1fr auto;gap:12px;align-items:center;border:1px solid var(--line);
+border-radius:12px;padding:10px;margin-bottom:9px;background:#fff}
+.galitem img{width:150px;border-radius:8px;border:1px solid var(--line)}
+.galitem .gm b{display:block;font-size:13.5px}
+.galitem .gm span{font-size:11.5px;color:var(--ink3);font-family:var(--mono)}
+.galitem .ga{display:grid;gap:5px}
+.galitem .ga a,.galitem .ga button{padding:7px 12px;border-radius:8px;border:1px solid var(--line);background:#fff;
+font-family:var(--mono);font-size:10px;letter-spacing:.06em;cursor:pointer;text-decoration:none;color:var(--ink2);text-align:center}
+select{font-family:inherit}
+.attr{font-size:9.5px;color:var(--ink3);line-height:1.45;margin-top:14px}
+@media(max-width:900px){#left,#right{position:static;width:auto;margin:8px;max-height:none}html,body{overflow:auto}}
+</style></head><body>
+<div id="loading">LOADING TERRAIN…</div>
+<div id="app"></div>
+<div id="labels"></div>
+
+<div class="panel" id="topbar">
+  <span class="nm">__NAME__</span>
+  <span class="tag">PROPERTY RENDER STUDIO</span>
+  <button id="menubtn">MENU ▾</button>
+  <div id="menu">
+    <div class="mh">CAPTURE</div>
+    <button data-open="shot">📷 Screenshot → render prompt</button>
+    <hr>
+    <div class="mh">SETUP</div>
+    <button data-open="keymodal">🔑 Image AI keys</button>
+    <button data-open="datamodal">📐 Property line &amp; data</button>
+    <hr>
+    <div class="mh">LIBRARY</div>
+    <button data-open="galmodal">🖼 Render gallery</button>
+    <button data-open="dashmodal">🗂 Properties</button>
+    <button data-open="helpmodal">❓ How this works</button>
+  </div>
+</div>
+
+<div class="panel" id="left">
+  <h4>Let it decide</h4>
+  <div class="empty" style="margin-bottom:8px">Sites the whole thing for you — water in the best draw, lodge on high ground with a view, and a drive routed from the nearest real road. Everything stays draggable.</div>
+  <div class="autobox">
+    <button data-auto="gentlemans_farm">Gentleman's farm</button>
+    <button data-auto="equestrian_village">Equestrian village</button>
+    <button data-auto="hunting_preserve">Hunting preserve</button>
+    <button data-auto="pond_placement">Just the pond</button>
+    <button data-auto="putting_green">Putting green</button>
+  </div>
+  <h4>Place a whole concept</h4>
+  <div id="kits"></div>
+  <h4>Or place one element</h4>
+  <div class="empty" style="margin-bottom:8px">Pick one, then <b>double-click the ground</b>. Trails and driveways take several clicks to draw a path.</div>
+  <label class="row" id="pondrow" style="display:none"><span>Dam height</span>
+    <span><input type="range" id="ponddepth" min="3" max="40" value="12"> <b id="ponddepthv">12 ft</b></span></label>
+  <div id="concepts"></div>
+  <div class="attr" id="attrline"></div>
+</div>
+
+<div class="panel" id="right">
+  <h4>Property</h4>
+  <div class="stat"><span id="s-arealabel">Area</span><b id="s-area">—</b></div>
+  <div class="stat"><span>Relief</span><b id="s-relief">—</b></div>
+  <div class="stat"><span>Elevation</span><b id="s-elev">—</b></div>
+  <div class="stat"><span>Trees</span><b id="s-trees">—</b></div>
+  <div class="stat"><span>Roads</span><b id="s-roads">—</b></div>
+  <div class="stat"><span>Creeks</span><b id="s-water">—</b></div>
+  <div class="stat"><span>Location</span><b id="s-place">—</b></div>
+  <div class="stat"><span>Canopy</span><b id="s-canopy">—</b></div>
+  <div id="bstatus" class="warn"></div>
+  <h4>Views</h4>
+  <div class="views">
+    <button data-view="entrance">From entrance</button>
+    <button data-view="north">From north</button>
+    <button data-view="west">From west</button>
+    <button data-view="top">Overhead</button>
+  </div>
+  <h4>Sun</h4>
+  <label class="row"><span>Direction</span><input type="range" id="sunaz" min="0" max="360" value="292"></label>
+  <label class="row"><span>Height</span><input type="range" id="sunel" min="8" max="80" value="34"></label>
+  <h4>Show</h4>
+  <label class="row"><span>Trees</span><input type="checkbox" id="treetog" checked></label>
+  <label class="row"><span>Roads &amp; creeks</span><input type="checkbox" id="ctxtog" checked></label>
+  <label class="row"><span>Name labels</span><input type="checkbox" id="labeltog" checked></label>
+  <label class="row"><span>Edit boundary</span><input type="checkbox" id="edittog"></label>
+  <label class="row"><span>Tree fill</span>
+    <span><input type="range" id="treedens" min="20" max="200" value="100"> <b id="treedensv">survey 100%</b></span></label>
+  <div class="hint">Left of 100% thins the surveyed trees. Right of 100% plants new ones on open ground <b>inside the property line</b> — all the way is fully wooded.</div>
+  <button class="act" id="resettrees">RESTORE CLEARED TREES</button>
+  <h4>Placed <span id="pcount">0</span></h4>
+  <div id="placedlist"></div>
+  <button class="act" id="clearall">CLEAR ALL</button>
+  <button class="act prim" data-open="shot" style="margin-top:10px">📷 SCREENSHOT → PROMPT</button>
+</div>
+
+<div id="scalewrap"><div id="scalebar"></div><div id="scaletext">—</div></div>
+<div id="hud">—</div>
+<div id="toast"></div>
+
+<div class="modal" id="shotmodal"><div class="sheet">
+  <h2>Massing capture</h2>
+  <p>This image is the composition reference. The prompt underneath already knows your camera angle, height and which elements are in frame.</p>
+  <div class="shotbar">
+    <label>Image <select id="shotmode">
+      <option value="clean">Clean — no words</option>
+      <option value="labelled">Labelled — names burned in</option>
+    </select></label>
+    <label>Render with <select id="provider">
+      <option value="gemini">Google Gemini</option>
+      <option value="openai">OpenAI GPT Image</option>
+    </select></label>
+    <select id="gemmodel">
+      <option value="gemini-3.1-flash-image">Nano Banana 2 — fast, ~$0.07</option>
+      <option value="gemini-3-pro-image">Nano Banana Pro — best structure, ~$0.13</option>
+    </select>
+    <select id="oaimodel" style="display:none">
+      <option value="gpt-image-2">gpt-image-2 — flagship, ~$0.17</option>
+      <option value="gpt-image-1.5">gpt-image-1.5 — tunable fidelity, ~$0.13</option>
+      <option value="gpt-image-1-mini">gpt-image-1-mini — cheap, ~$0.05</option>
+    </select>
+  </div>
+  <img id="shotimg" alt="massing capture">
+  <textarea id="promptbox" spellcheck="false"></textarea>
+  <div id="nokey" class="note">Add a Gemini API key from <b>Menu → Gemini API key</b> and this screen will render the photoreal version for you. Without one, download the PNG and paste the prompt into Gemini yourself.</div>
+  <div class="sheetrow">
+    <button class="prim" id="renderbtn" style="display:none">✨ RENDER</button>
+    <button id="savegal" style="display:none">SAVE TO GALLERY</button>
+    <a id="dl" download style="display:none">DOWNLOAD RENDER</a>
+    <a id="dlclean" download>⬇ PNG · NO WORDS</a>
+    <a id="dllab" download>⬇ PNG · WITH NAMES</a>
+    <button id="copyprompt">COPY PROMPT</button>
+    <button data-close>CLOSE</button>
+  </div>
+</div></div>
+
+<div class="modal" id="keymodal"><div class="sheet narrow">
+  <h2>Image AI keys</h2>
+  <p>Add a key and the screenshot screen renders the photoreal version right here. Keys are stored in this browser only and go nowhere except that provider.</p>
+  <label class="row" style="margin-bottom:10px"><span>Provider</span>
+    <select id="keyprov"><option value="gemini">Google Gemini</option><option value="openai">OpenAI</option></select></label>
+  <input type="password" id="keyinput" placeholder="paste the key here">
+  <div class="note"><b>Google:</b> aistudio.google.com → Get API key → Create API key. About 7–13&nbsp;¢ per render.<br>
+  <b>OpenAI:</b> platform.openai.com → API keys. About 5–21&nbsp;¢ per render. GPT Image needs your organisation verified first, under Settings → Organization → General.</div>
+  <div class="sheetrow"><button class="prim" id="savekey">SAVE KEY</button><button data-close>CANCEL</button></div>
+</div></div>
+
+<div class="modal" id="galmodal"><div class="sheet">
+  <h2>Render gallery <span style="font-family:var(--mono);font-size:13px;color:var(--ink3)">(<span id="galcount">0</span>)</span></h2>
+  <p>Saved renders live in this browser's storage, so they survive closing the tab but are tied to this machine. Download anything you want to keep properly.</p>
+  <div id="gallist"></div>
+  <div class="sheetrow"><button data-close>CLOSE</button></div>
+</div></div>
+
+<div class="modal" id="datamodal"><div class="sheet">
+  <h2>Property line &amp; data</h2>
+  <p>The ground, the trees, the roads and the creeks are already loaded from public federal data. The one thing that has to come from you is the <b>property line</b>, because only the owner's own map knows where it is.</p>
+  <h4 style="color:var(--ink);font-size:14px;font-family:var(--sans);text-transform:none;letter-spacing:0">What is a KML, and how do I get one?</h4>
+  <p>A KML is just a small text file that holds the shape of your boundary. Land id, Google Earth and most mapping tools can export one. In Land id:</p>
+  <ol>
+    <li>Open the property map <b>on a desktop computer</b> — the download button does not exist on mobile.</li>
+    <li>Confirm the boundary was drawn with the <b>Boundary tool</b>. If it is only showing from the parcel overlay it will not export, and you will get a file with pins but no property line.</li>
+    <li>Click <b>Export</b> or <b>Download</b>, and choose <b>KML</b>.</li>
+    <li>Drag that file anywhere onto this window, or use the button below.</li>
+  </ol>
+  <div class="note">No Land id subscription? Any KML, KMZ or GeoJSON works — Google Earth Pro can draw and export one, and most county GIS parcel viewers will let you download the parcel.</div>
+  <label class="filebtn" for="kmlfile">CHOOSE A KML / KMZ / GEOJSON FILE</label>
+  <input type="file" id="kmlfile" accept=".kml,.kmz,.geojson,.json,.txt" style="display:none">
+  <p style="margin-top:14px"><b>Or paste coordinates.</b> Any list of longitude,latitude pairs works.</p>
+  <textarea id="pastebox" spellcheck="false" placeholder="-81.47320,35.04062 -81.46949,35.04113 ..."></textarea>
+  <div class="sheetrow"><button class="prim" id="pastebtn">USE PASTED COORDINATES</button><button data-close>CLOSE</button></div>
+  <div class="note" style="margin-top:16px">You can also switch on <b>Edit boundary</b> in the right panel and drag the white corner handles to move the line by hand — useful when the survey and the map disagree.</div>
+</div></div>
+
+<div class="modal" id="dashmodal"><div class="sheet narrow">
+  <h2>Properties</h2>
+  <p>Each property is its own file, built once from its bounding box and then reused forever.</p>
+  <div class="prow"><span><b>__NAME__</b> <i>open now</i></span></div>
+  <div class="note">To add another property, run the two commands below with a new bounding box. Everything else is identical.</div>
+  <textarea spellcheck="false" readonly style="height:110px">python3 fetch_property.py --bbox W S E N --out ./new-property --name "New Property"
+python3 build_viewer.py --data ./new-property --out new-property-3d.html</textarea>
+  <div class="sheetrow"><button data-close>CLOSE</button></div>
+</div></div>
+
+<div class="modal" id="helpmodal"><div class="sheet">
+  <h2>How this works</h2>
+  <p>Image models cannot be told where things go. Describe "a lodge above a pond" and you get a blue blob wherever the picture wants one, often on a hilltop. So instead of describing the scene, you <b>show</b> it one.</p>
+  <ol>
+    <li><b>The ground is real.</b> Elevation is 1&nbsp;m laser survey data from the US Geological Survey. Trees sit where trees actually are, at their measured heights. Roads and creeks are the real mapped ones.</li>
+    <li><b>You place what you are considering building.</b> Pick a whole concept kit, or drop elements one at a time. Everything is at true size — a barn really is 100 by 60 feet.</li>
+    <li><b>You point the camera and hit screenshot.</b> That grey massing picture is the instruction.</li>
+    <li><b>The AI dresses it.</b> It keeps every position, footprint and height, and adds materials, light and weather.</li>
+  </ol>
+  <p><b>Why grey boxes rather than pretty buildings?</b> Because a clean massing shot is a clearer instruction than a half-realistic one. The plain shapes tell the model exactly where and how big, and leave it free to do the part it is genuinely good at.</p>
+  <div class="note">Renders are conceptual illustrations, not surveys or engineering. Water shown is where water would collect at the depth you chose — it is not a permit, and any real pond needs a jurisdictional determination first.</div>
+  <div class="sheetrow"><button data-close>CLOSE</button></div>
+</div></div>
+
+__SOURCES__
+<script>
+__DATA__
+</script>
+<script>
+(function(){
+  var get=function(id){return document.getElementById(id).textContent;};
+  var mk=function(src){return URL.createObjectURL(new Blob([src],{type:'text/javascript'}));};
+  function fail(m){var l=document.getElementById('loading');
+    if(l) l.innerHTML='COULD NOT START THE 3D VIEW.<br><br>'+m+'<br><br>Try a current Chrome, Edge, Firefox or Safari.';}
+  try{
+    var cURL=mk(get('src-core'));
+    var tURL=mk(get('src-three').split('__CORE__').join(cURL));
+    var oURL=mk(get('src-orbit').split('__THREE__').join(tURL));
+    var aURL=mk(get('src-app').split('__THREE__').join(tURL).split('__ORBIT__').join(oURL));
+    var s=document.createElement('script'); s.type='module'; s.src=aURL;
+    s.onerror=function(){fail('Module failed to load.');};
+    document.body.appendChild(s);
+  }catch(e){fail(e.message);}
+  window.addEventListener('error',function(ev){
+    var l=document.getElementById('loading');
+    if(l&&l.style.display!=='none') fail(ev.message);
+  });
+})();
+</script>
+</body></html>

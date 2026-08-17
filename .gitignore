@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+.venv/
+venv/
+
+# build output — property data folders and the finished viewers
+*-3d.html
+dist/
+*.tif
+*.zip
