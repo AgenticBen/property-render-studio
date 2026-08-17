@@ -133,6 +133,12 @@ def main():
     ap.add_argument("--html", help="output HTML (default: <slug>-3d.html)")
     ap.add_argument("--pad", type=float, default=0.16,
                     help="margin beyond the parcel, as a fraction of its width")
+    ap.add_argument("--want",
+                    help="comma-separated structures from the library, e.g. "
+                         "\"main_house,pond,horse_barn,paddock,pool,driveway\"")
+    ap.add_argument("--custom",
+                    help="structures not in the library, as name:WxDxH in feet, e.g. "
+                         "\"Chapel:40x28x30, Helipad:60x60x2\"")
     ap.add_argument("--no-parcel", action="store_true",
                     help="skip the county parcel lookup and use a placeholder box")
     ap.add_argument("--tree-spacing", type=float, default=9.0)
@@ -212,6 +218,28 @@ def main():
         sys.exit("Data fetch failed. Most often that is a parcel outside the "
                  "USGS 3DEP 1 m coverage - check the coverage map before "
                  "promising a client a render.")
+
+    # The client's structure list, straight from intake. The viewer gets a
+    # "build my list" button that sites exactly these and nothing else.
+    wish = [s.strip() for s in (a.want or "").split(",") if s.strip()]
+    custom = {}
+    for part in (a.custom or "").split(","):
+        part = part.strip()
+        if not part or ":" not in part:
+            continue
+        label, dims = part.split(":", 1)
+        try:
+            w, d, h = [float(v) for v in dims.lower().replace(" ", "").split("x")]
+        except ValueError:
+            print(f"  ! could not read '{part}' - use name:WxDxH in feet. Skipped.")
+            continue
+        key = "custom_" + "".join(c if c.isalnum() else "_" for c in label.lower()).strip("_")
+        custom[key] = {"label": label.strip(), "w": w, "d": d, "h": h}
+        wish.append(key)
+    if wish:
+        (out / "wishlist.json").write_text(json.dumps({"wish": wish, "custom": custom}))
+        print(f"  Wishlist -> {len(wish)} structures"
+              + (f", {len(custom)} custom" if custom else ""))
 
     cmd = [sys.executable, str(HERE / "build_viewer.py"),
            "--data", str(out), "--out", html]

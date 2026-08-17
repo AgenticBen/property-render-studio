@@ -10,9 +10,11 @@ actual terrain in 3D, their actual roads and creeks, their property line, buildi
 they can drag around, and a screenshot button that turns the view into a photoreal
 render.
 
-Everything here runs offline with no API key. Keys are only for the optional final
-render step, and they are typed into the page by the person using it, never stored
-in this repo.
+Everything here runs offline. **There is no API key anywhere in this product** and
+there should not be one. A static HTML file that asks a client for a billing key is a
+support conversation, not a product. The capture screen hands over two PNGs, the
+prompt, and click-by-click instructions for Gemini and ChatGPT; the person pastes
+them in themselves.
 
 ## Run it
 
@@ -20,7 +22,9 @@ in this repo.
 # the normal path: someone pasted a listing link
 #   -> open the page yourself, read lat/lon/acres off it, then:
 python3 scripts/onboard.py --lat 34.996359 --lon -81.416416 --acres 154 \
-    --name "Hickory Grove"
+    --name "Hickory Grove" \
+    --want "main_house,pond,dock,horse_barn,paddock,pool,driveway,trail" \
+    --custom "Chapel:40x28x30"
 
 # no coordinates on the page
 python3 scripts/onboard.py --address "Hickory Grove, SC 29717" --acres 154 --name "Hickory Grove"
@@ -46,6 +50,8 @@ scripts/make_prompt.py      camera state -> render prompt (standalone copy)
 assets/viewer/app.js        THE 3D APP. All viewer behaviour lives here.
 assets/viewer/shell.html    the UI chrome around the canvas
 assets/elements.json        element library - footprints in real feet
+VERSION                     one line, stamped into every built HTML
+<slug>/wishlist.json        the client's structure list, written by onboard.py
 vendor/                     three.js 0.185.1, inlined at build time
 references/                 the deep detail, one file per subject
 ```
@@ -98,6 +104,35 @@ Skip that buffer and you get two polygons and a false "some land is missing" war
 still hangs over it. `INMASK` is the per-cell version for the flood fill; it is
 invalidated in `drawBoundary()` and rebuilt lazily, so dragging a corner re-solves.
 
+**`autoSiteWish()` is a scoring pass, not a table of offsets.** That is what lets an
+arbitrary intake list arrange itself instead of only the five stock concepts. Every
+`LIB` entry carries `near: [minFt, maxFt]` and `anchor: 'house'|'water'|'road'|'plot'|'none'`;
+add those two fields and a new element sites itself. Order is water → main building →
+drive from a real road → everything else biggest-first, because the big flat bench is
+the scarce resource. Structures the client named that are not in `LIB` arrive through
+`P.custom` as grey volumes with real dimensions - do not try to model them.
+
+**Camera moves are timed off the clock, not off frame dt.** `stepGlide(now)` takes
+the rAF timestamp and divides by 700 ms. An accumulated per-frame counter looks fine
+on a small parcel and turns into a five second crawl on a big one in software
+rendering, because the frame rate collapses. Any glide object must carry
+`start: null` or the first subtraction is `now - undefined` and every coordinate
+downstream becomes NaN.
+
+**There is no fly mode, on purpose.** It existed, worked, and was replaced by the
+pivot picker because it made people learn a control scheme to answer "what does it
+look like from over there". Don't reintroduce it without a real reason.
+
+**The picture and the prompt read from one plan.** `labelPlan()` computes every
+visible element's frame position once; `drawLabelledPNG()` and `placementBlock()` both
+consume it, and `LASTPLAN` holds it between the capture and the prompt. Two passes
+that each project their own positions is how the numbers in the image stop matching
+the numbers in the text.
+
+**Leader lines need a minimum offset.** The label ring used to start at 1.6 × font
+size, which put the pill on top of its own anchor and hid the line underneath it -
+arrow mode and plain mode rendered identically. It starts at 3.0 now.
+
 **Ponds are dams, not basins.** A closed natural bowl barely exists on a hillside.
 Measured on Kings Creek: zero natural closed basins, 3,234 once you model a dam. The
 point the user clicks is the dam; fill upstream from it, never below the dam base.
@@ -128,6 +163,14 @@ back 1.22 m pixels at this latitude instead of 1 m, silently.
 **three 0.185 ships a split build.** `three.module.js` imports `./three.core.js`, so
 `build_viewer.py` has to inline both and rewire the specifier. If you bump the
 version, check that the import rewriting still matches.
+
+## Versioning
+
+`VERSION` at the root is the single source of truth. `build_viewer.py` reads it and
+stamps it into the top bar of every HTML, so any screenshot a client sends back
+identifies its own build. **Every change to the app, the scripts or SKILL.md bumps
+`VERSION` and adds a row to the version history table at the bottom of SKILL.md.**
+Patch for a fix, minor for anything a user would notice.
 
 ## Rules that are not negotiable
 

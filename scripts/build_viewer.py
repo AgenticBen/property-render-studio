@@ -20,6 +20,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 VIEWER = HERE.parent / "assets" / "viewer"
 VENDOR = HERE.parent / "vendor"
+VERSION_FILE = HERE.parent / "VERSION"
+VERSION = VERSION_FILE.read_text().strip() if VERSION_FILE.exists() else "0.0.0"
 
 
 def pack(data_dir, name):
@@ -43,13 +45,18 @@ def pack(data_dir, name):
     if not ring:   # fall back to the bounding box so the app still runs
         ring = [[w, s], [e, s], [e, n], [w, n]]
     ctx = json.load(open(cp)) if cp.exists() else {"roads": [], "streams": [], "waterbodies": []}
+    wp = Path(data_dir) / "wishlist.json"
+    wish, custom = [], {}
+    if wp.exists():
+        w = json.load(open(wp))
+        wish = w.get("wish", []); custom = w.get("custom", {})
     return ctx, {
         "name": name or m["name"], "bbox": m["bbox"], "rows": len(H), "cols": len(H[0]),
         "extent_ft": m["extent_ft"], "elev": m["elevation_ft"],
         "place": m.get("place", {}), "canopy_pct": m.get("canopy_pct"),
         "h": flat, "tu": tu, "tv": tv, "th": th,
         "ring": ring, "gates": gates, "cabin": cabin, "placeholder": placeholder,
-        "parcel": parcel,
+        "parcel": parcel, "wish": wish, "custom": custom,
         "attr": m.get("attribution", ""),
     }
 
@@ -88,7 +95,8 @@ def main():
     html = html.replace("__DATA__",
         "window.PROPERTY=" + json.dumps(data, separators=(",", ":")) + ";\n" +
         "window.CONTEXT=" + json.dumps(ctx, separators=(",", ":")) + ";")
-    html = html.replace("__NAME__", data["name"])
+    html = html.replace("__VERSION__", VERSION)\
+           .replace("__NAME__", data["name"])
     Path(a.out).write_text(html)
     print(f"{a.out}  {os.path.getsize(a.out)//1024} KB  "
           f"({data['rows']}x{data['cols']} grid, {len(data['tu'])} trees)")

@@ -64,6 +64,38 @@ border:1px solid var(--line);border-radius:8px;background:#fff;margin-bottom:4px
 #bstatus.ok{background:#e6f5e6;border:1px solid #b6e0b6;color:#0a7a0a}
 label.row{display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--ink2);margin:7px 0;gap:8px}
 input[type=range]{width:104px;accent-color:var(--acc)}
+.tip{font-size:11.5px;color:var(--ink3);line-height:1.5;flex:1;min-width:260px}
+.steps{display:grid;grid-template-columns:auto 1fr;gap:9px 11px;align-items:start;margin:14px 0 2px;
+font-size:13px;color:var(--ink2);line-height:1.55}
+.stepnum{width:22px;height:22px;border-radius:50%;background:var(--acc);color:#fff;font-family:var(--mono);
+font-size:11px;display:grid;place-items:center;font-weight:700;margin-top:1px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:760px){.two{grid-template-columns:1fr}}
+.card{border:1px solid var(--line);border-radius:12px;background:#fff;padding:14px 16px}
+.card .ct{font-weight:700;font-size:14.5px;margin-bottom:6px}
+.card .cb{font-size:12px;color:var(--ink3);line-height:1.55;margin:0 0 9px}
+.card ol{margin:0;padding-left:19px;font-size:12.5px}
+.card li{margin-bottom:5px}
+.pill{font-family:var(--mono);font-size:9px;letter-spacing:.1em;background:#eef4f1;color:var(--acc);
+border-radius:20px;padding:3px 8px;vertical-align:middle;margin-left:5px}
+#pickbar{position:fixed;left:50%;transform:translateX(-50%);top:70px;z-index:41;display:none;
+background:var(--acc);color:#fff;font-size:12.5px;padding:9px 18px;border-radius:20px;
+box-shadow:0 10px 30px -10px rgba(0,0,0,.5)}
+#pickbar b{font-family:var(--mono);font-size:11px;background:rgba(255,255,255,.18);
+padding:2px 6px;border-radius:5px}
+body.picking canvas{cursor:crosshair}
+button.act.on{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:700}
+#boundarybox{border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:14px;background:#fff}
+#boundarybox.editing{border-color:var(--crit);box-shadow:0 0 0 3px rgba(208,59,59,.10)}
+#boundarybox #bstatus{margin:0}
+.brow{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.brow button.act{margin-top:0}
+button.act:disabled{opacity:.4;cursor:default}
+button.act:disabled:hover{border-color:var(--line);color:var(--ink2)}
+#wishbox{border:1px solid var(--acc);border-radius:12px;padding:12px;margin-bottom:12px;background:#f4f8f6}
+.wchips{display:flex;flex-wrap:wrap;gap:4px}
+.wchip{font-size:10.5px;padding:3px 8px;border-radius:20px;background:#fff;border:1px solid var(--line);color:var(--ink2)}
+.wchip.miss{border-color:#f0d79a;background:#fdf3dd;color:#7a5a0e}
 #treedensv{font-family:var(--mono);font-size:10.5px;white-space:nowrap}
 input[type=checkbox]{accent-color:var(--acc);width:15px;height:15px}
 #hud{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;font-family:var(--mono);font-size:11.5px;
@@ -135,18 +167,17 @@ select{font-family:inherit}
 
 <div class="panel" id="topbar">
   <span class="nm">__NAME__</span>
-  <span class="tag">PROPERTY RENDER STUDIO</span>
+  <span class="tag">PROPERTY RENDER STUDIO v__VERSION__</span>
   <button id="menubtn">MENU ▾</button>
   <div id="menu">
     <div class="mh">CAPTURE</div>
     <button data-open="shot">📷 Screenshot → render prompt</button>
     <hr>
     <div class="mh">SETUP</div>
-    <button data-open="keymodal">🔑 Image AI keys</button>
     <button data-open="datamodal">📐 Property line &amp; data</button>
     <hr>
     <div class="mh">LIBRARY</div>
-    <button data-open="galmodal">🖼 Render gallery</button>
+    <button data-open="guidemodal">🎨 How to make the photo</button>
     <button data-open="dashmodal">🗂 Properties</button>
     <button data-open="helpmodal">❓ How this works</button>
   </div>
@@ -155,6 +186,13 @@ select{font-family:inherit}
 <div class="panel" id="left">
   <h4>Let it decide</h4>
   <div class="empty" style="margin-bottom:8px">Sites the whole thing for you — water in the best draw, lodge on high ground with a view, and a drive routed from the nearest real road. Everything stays draggable.</div>
+  <div id="wishbox">
+    <h4 style="margin-top:0">What you asked for</h4>
+    <div id="wishitems" class="wchips"></div>
+    <button class="act prim" id="wishbtn" style="margin-top:8px">🏗 BUILD MY LIST</button>
+    <div class="hint">Places every structure you named, inside the property line, on ground that suits it — water first, then the house, then the drive from the real road, then everything else. Drag anything after.</div>
+  </div>
+
   <div class="autobox">
     <button data-auto="gentlemans_farm">Gentleman's farm</button>
     <button data-auto="equestrian_village">Equestrian village</button>
@@ -173,6 +211,23 @@ select{font-family:inherit}
 </div>
 
 <div class="panel" id="right">
+  <div id="boundarybox">
+    <h4 style="margin-top:0">Property line</h4>
+    <div id="bstatus" class="warn"></div>
+    <label class="row" style="margin:9px 0 0"><span><b>Edit the property line</b></span><input type="checkbox" id="edittog"></label>
+    <div id="editkit" style="display:none">
+      <div class="hint" style="margin:7px 0 8px">
+        <b>Big white balls</b> are corners — drag them.<br>
+        <b>Small dots</b> sit between corners — press one and it becomes a new corner you drag straight into place.<br>
+        <b>Double-click a corner</b> to delete it.
+      </div>
+      <div class="brow">
+        <button class="act" id="undobnd" disabled>↶ UNDO</button>
+        <button class="act" id="resetbnd">↺ RESET LINE</button>
+      </div>
+      <div class="stat" style="padding-top:6px"><span>Corners</span><b id="s-corners">—</b></div>
+    </div>
+  </div>
   <h4>Property</h4>
   <div class="stat"><span id="s-arealabel">Area</span><b id="s-area">—</b></div>
   <div class="stat"><span>Relief</span><b id="s-relief">—</b></div>
@@ -182,7 +237,6 @@ select{font-family:inherit}
   <div class="stat"><span>Creeks</span><b id="s-water">—</b></div>
   <div class="stat"><span>Location</span><b id="s-place">—</b></div>
   <div class="stat"><span>Canopy</span><b id="s-canopy">—</b></div>
-  <div id="bstatus" class="warn"></div>
   <h4>Views</h4>
   <div class="views">
     <button data-view="entrance">From entrance</button>
@@ -190,6 +244,10 @@ select{font-family:inherit}
     <button data-view="west">From west</button>
     <button data-view="top">Overhead</button>
   </div>
+  <h4>View point</h4>
+  <button class="act" id="pickbtn">🎯 SET VIEW POINT</button>
+  <button class="act" id="resetview" style="display:none">↺ RESET TO THE MIDDLE</button>
+  <div class="hint">The view circles around one point — the middle of the property to start with. Press <b>Set view point</b> and click anywhere on the land to move it there, so you can spin around and zoom into that spot instead.</div>
   <h4>Sun</h4>
   <label class="row"><span>Direction</span><input type="range" id="sunaz" min="0" max="360" value="292"></label>
   <label class="row"><span>Height</span><input type="range" id="sunel" min="8" max="80" value="34"></label>
@@ -197,7 +255,6 @@ select{font-family:inherit}
   <label class="row"><span>Trees</span><input type="checkbox" id="treetog" checked></label>
   <label class="row"><span>Roads &amp; creeks</span><input type="checkbox" id="ctxtog" checked></label>
   <label class="row"><span>Name labels</span><input type="checkbox" id="labeltog" checked></label>
-  <label class="row"><span>Edit boundary</span><input type="checkbox" id="edittog"></label>
   <label class="row"><span>Tree fill</span>
     <span><input type="range" id="treedens" min="20" max="200" value="100"> <b id="treedensv">survey 100%</b></span></label>
   <div class="hint">Left of 100% thins the surveyed trees. Right of 100% plants new ones on open ground <b>inside the property line</b> — all the way is fully wooded.</div>
@@ -210,60 +267,99 @@ select{font-family:inherit}
 
 <div id="scalewrap"><div id="scalebar"></div><div id="scaletext">—</div></div>
 <div id="hud">—</div>
+<div id="pickbar">Click anywhere on the property to make it the centre of your view &nbsp;·&nbsp; <b>Esc</b> to cancel</div>
 <div id="toast"></div>
 
 <div class="modal" id="shotmodal"><div class="sheet">
   <h2>Massing capture</h2>
-  <p>This image is the composition reference. The prompt underneath already knows your camera angle, height and which elements are in frame.</p>
+  <p>Two things come out of this screen: a <b>picture</b> and a <b>prompt</b>. Take both to an
+  image AI and it paints your property as it would actually look built. The picture is what tells
+  the model where everything goes — that is the whole trick.</p>
   <div class="shotbar">
-    <label>Image <select id="shotmode">
-      <option value="clean">Clean — no words</option>
-      <option value="labelled">Labelled — names burned in</option>
+    <label>Picture <select id="shotmode">
+      <option value="arrows">Names + arrows</option>
+      <option value="labels">Names only</option>
+      <option value="clean">Clean, no words</option>
     </select></label>
-    <label>Render with <select id="provider">
-      <option value="gemini">Google Gemini</option>
-      <option value="openai">OpenAI GPT Image</option>
+    <label>Prompt <select id="promptmode">
+      <option value="standard">Standard</option>
+      <option value="detailed">Highly detailed placement</option>
     </select></label>
-    <select id="gemmodel">
-      <option value="gemini-3.1-flash-image">Nano Banana 2 — fast, ~$0.07</option>
-      <option value="gemini-3-pro-image">Nano Banana Pro — best structure, ~$0.13</option>
-    </select>
-    <select id="oaimodel" style="display:none">
-      <option value="gpt-image-2">gpt-image-2 — flagship, ~$0.17</option>
-      <option value="gpt-image-1.5">gpt-image-1.5 — tunable fidelity, ~$0.13</option>
-      <option value="gpt-image-1-mini">gpt-image-1-mini — cheap, ~$0.05</option>
-    </select>
+    <span class="tip"><b>Names + arrows</b> is the one to use: each label is joined by a thin line to a dot on the thing it names, so the AI cannot mistake which box is which. <b>Highly detailed placement</b> then repeats every one of those numbers in the prompt with where it sits in the frame and on the ground.</span>
   </div>
   <img id="shotimg" alt="massing capture">
+  <div class="steps">
+    <div class="stepnum">1</div><div><b>Download the picture.</b> The button below saves whichever version is showing above.</div>
+    <div class="stepnum">2</div><div><b>Copy the prompt.</b> It already knows your camera angle, your height above the ground, which buildings are in frame, and that the property is in <b id="p-where">this county</b>.</div>
+    <div class="stepnum">3</div><div><b>Open an image AI</b> and give it both. Menu → <b>How to make the photo</b> has the click-by-click for Gemini and for ChatGPT.</div>
+  </div>
   <textarea id="promptbox" spellcheck="false"></textarea>
-  <div id="nokey" class="note">Add a Gemini API key from <b>Menu → Gemini API key</b> and this screen will render the photoreal version for you. Without one, download the PNG and paste the prompt into Gemini yourself.</div>
   <div class="sheetrow">
-    <button class="prim" id="renderbtn" style="display:none">✨ RENDER</button>
-    <button id="savegal" style="display:none">SAVE TO GALLERY</button>
-    <a id="dl" download style="display:none">DOWNLOAD RENDER</a>
-    <a id="dlclean" download>⬇ PNG · NO WORDS</a>
-    <a id="dllab" download>⬇ PNG · WITH NAMES</a>
+    <a class="prim" id="dlmain" download>⬇ DOWNLOAD THIS PICTURE</a>
+    <a id="dlclean" download>⬇ ALSO GET THE CLEAN ONE</a>
     <button id="copyprompt">COPY PROMPT</button>
+    <button data-open="guidemodal">HOW TO MAKE THE PHOTO</button>
     <button data-close>CLOSE</button>
   </div>
 </div></div>
 
-<div class="modal" id="keymodal"><div class="sheet narrow">
-  <h2>Image AI keys</h2>
-  <p>Add a key and the screenshot screen renders the photoreal version right here. Keys are stored in this browser only and go nowhere except that provider.</p>
-  <label class="row" style="margin-bottom:10px"><span>Provider</span>
-    <select id="keyprov"><option value="gemini">Google Gemini</option><option value="openai">OpenAI</option></select></label>
-  <input type="password" id="keyinput" placeholder="paste the key here">
-  <div class="note"><b>Google:</b> aistudio.google.com → Get API key → Create API key. About 7–13&nbsp;¢ per render.<br>
-  <b>OpenAI:</b> platform.openai.com → API keys. About 5–21&nbsp;¢ per render. GPT Image needs your organisation verified first, under Settings → Organization → General.</div>
-  <div class="sheetrow"><button class="prim" id="savekey">SAVE KEY</button><button data-close>CANCEL</button></div>
+<div class="modal" id="pivotmodal"><div class="sheet narrow">
+  <h2>You have moved your view point</h2>
+  <p>Everything now turns around the spot you just clicked instead of the middle of the
+  property.</p>
+  <ul>
+    <li><b>Drag</b> to circle that spot from any side.</li>
+    <li><b>Scroll</b> to move in and out of it. The wheel also zooms toward whatever is
+    under your cursor, so you can creep in on a detail.</li>
+    <li><b>Right-click and drag</b> slides the whole view sideways.</li>
+  </ul>
+  <p>Press <b>Set view point</b> again to pick a different spot, or <b>Reset to the middle</b>
+  to go back to the whole property. This message only appears the first time.</p>
+  <div class="sheetrow"><button class="prim" data-close>CLOSE</button></div>
 </div></div>
 
-<div class="modal" id="galmodal"><div class="sheet">
-  <h2>Render gallery <span style="font-family:var(--mono);font-size:13px;color:var(--ink3)">(<span id="galcount">0</span>)</span></h2>
-  <p>Saved renders live in this browser's storage, so they survive closing the tab but are tied to this machine. Download anything you want to keep properly.</p>
-  <div id="gallist"></div>
-  <div class="sheetrow"><button data-close>CLOSE</button></div>
+<div class="modal" id="guidemodal"><div class="sheet">
+  <h2>How to turn the screenshot into a photo</h2>
+  <p>You do not need an account with anything technical, a key, or a card on file to try this.
+  Both tools below have a free tier. You are doing one thing: uploading the picture, pasting the
+  prompt, and pressing send.</p>
+
+  <div class="two">
+    <div class="card">
+      <div class="ct">Google Gemini <span class="pill">Nano Banana</span></div>
+      <p class="cb">Best at keeping your hills, tree lines and building positions exactly where you put them. This is the one to start with.</p>
+      <ol>
+        <li>Go to <b>gemini.google.com</b> and sign in with any Google account.</li>
+        <li>Start a new chat. Click the <b>+</b> (or the paperclip) and upload the PNG you just downloaded.</li>
+        <li>Paste the prompt in the message box, under the picture.</li>
+        <li>Send. You will get a photo back in about a minute.</li>
+        <li>Right-click the result → <b>Save image as</b>.</li>
+      </ol>
+      <p class="cb"><b>If it ignores the picture</b> and paints something generic, say: <i>"Use the uploaded image as the exact composition. Do not change the terrain or move anything."</i></p>
+    </div>
+    <div class="card">
+      <div class="ct">ChatGPT <span class="pill">GPT Image</span></div>
+      <p class="cb">Slightly cleaner materials and light. Slightly looser about keeping your layout, so check the buildings did not wander.</p>
+      <ol>
+        <li>Go to <b>chatgpt.com</b> and sign in.</li>
+        <li>Click the <b>+</b> in the message box and upload the PNG.</li>
+        <li>Paste the prompt underneath it.</li>
+        <li>Send, then click the finished image and download it.</li>
+      </ol>
+      <p class="cb"><b>If it redraws instead of editing</b>, add: <i>"Edit the uploaded image. Keep the same camera, the same terrain and the same building footprints."</i></p>
+    </div>
+  </div>
+
+  <h4 style="color:var(--ink);font-size:14px;font-family:var(--sans);text-transform:none;letter-spacing:0;margin-top:18px">Getting a better picture back</h4>
+  <ul>
+    <li><b>One view at a time.</b> Frame the shot here, render it, then come back and frame the next one. Asking for four angles in one go gets you four bad ones.</li>
+    <li><b>Words and arrows in the picture are on purpose.</b> They tell the model a barn is a barn and exactly which grey box it is. The prompt already tells it to leave all of that out of the finished photo. If a tool refuses the image, switch the dropdown to <b>Clean, no words</b> and send that instead.</li>
+    <li><b>Reach for <i>Highly detailed placement</i> when things move.</b> If the first attempt slides the barn up the hill or drops the pond somewhere convenient, switch the prompt dropdown and send again. It lists every numbered item with where it sits in the frame and how far it is from the house, which is what stops a model from rearranging your property to balance its composition. It is long, and that is the point.</li>
+    <li><b>Ask for a fix, do not start over.</b> "Same image, but make the lodge roof dark standing-seam metal" keeps everything else. A fresh attempt re-rolls the whole picture.</li>
+    <li><b>Stop at about eight tries per view.</b> Past that you are paying to go sideways.</li>
+    <li><b>Say what it is.</b> Anything you show a seller, a partner or a lender should carry <i>"Conceptual illustration. AI-generated. Not a survey."</i> and no measurements.</li>
+  </ul>
+  <div class="sheetrow"><button data-close>GOT IT</button></div>
 </div></div>
 
 <div class="modal" id="datamodal"><div class="sheet">

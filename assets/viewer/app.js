@@ -28,6 +28,10 @@ controls.maxPolarAngle = Math.PI * 0.47;
 controls.minDistance = 200; controls.maxDistance = 22000;
 controls.enablePan = true; controls.screenSpacePanning = false;
 controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+// The scroll wheel dollies toward whatever is under the cursor instead of toward
+// the pivot. Without this you can only ever zoom into the middle of the parcel,
+// which is exactly wrong when the thing you want to look at is a corner of it.
+controls.zoomToCursor = true;
 const MIDY = (P.elev.min + P.elev.max) / 2;
 controls.target.set(0, MIDY, 0);
 
@@ -299,6 +303,35 @@ let ring = P.ring.map(p => p.slice());
 let boundaryObj = null;
 const handleGroup = new THREE.Group(); scene.add(handleGroup);
 let editing = false, isPlaceholder = P.placeholder;
+// Every change to the property line is undoable. It is the one thing on screen
+// that the client cares about being right, and a boundary you are afraid to
+// touch does not get corrected.
+const UNDO = [];
+const ORIGINAL = { ring: P.ring.map(p => p.slice()), placeholder: P.placeholder };
+function pushUndo() {
+  UNDO.push({ ring: ring.map(p => p.slice()), placeholder: isPlaceholder });
+  if (UNDO.length > 60) UNDO.shift();
+  syncBoundaryUI();
+}
+function undoBoundary() {
+  const prev = UNDO.pop();
+  if (!prev) return;
+  ring = prev.ring; isPlaceholder = prev.placeholder;
+  drawBoundary();
+  toast(UNDO.length ? 'Undone' : 'Undone — back to where you started');
+}
+function resetBoundary() {
+  if (!UNDO.length) { toast('The property line has not been changed'); return; }
+  pushUndo();
+  ring = ORIGINAL.ring.map(p => p.slice());
+  isPlaceholder = ORIGINAL.placeholder;
+  drawBoundary();
+  toast('Property line reset to the one it came with');
+}
+function syncBoundaryUI() {
+  const u = el('undobnd'); if (u) u.disabled = !UNDO.length;
+  const c = el('s-corners'); if (c) c.textContent = ring.length;
+}
 function ringAcres(r) {
   let lat0 = 0; r.forEach(p => lat0 += p[1]); lat0 /= r.length;
   const k = Math.cos(THREE.MathUtils.degToRad(lat0));
@@ -432,29 +465,38 @@ function drawBoundary() {
 }
 function drawHandles() {
   handleGroup.clear();
+  syncBoundaryUI();
   if (!editing) return;
-  const g = new THREE.SphereGeometry(26, 12, 10);
-  const gm = new THREE.SphereGeometry(17, 10, 8);
+  // Fixed 26 ft spheres are a two-pixel target on a half-section. Size them off
+  // the parcel so they stay grabbable whatever the property is.
+  const SPAN = Math.max(W, D);
+  const R = THREE.MathUtils.clamp(SPAN / 90, 26, 90);
+  const g = new THREE.SphereGeometry(R, 14, 11);
+  const gm = new THREE.SphereGeometry(R * 0.62, 12, 9);
   ring.forEach((p, i) => {
     const w2 = lonlatToWorld(p[0], p[1]);
     const s = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    s.position.set(w2[0], groundAt(w2[0], w2[1]) + 60, w2[1]);
+    s.position.set(w2[0], groundAt(w2[0], w2[1]) + R * 2.4, w2[1]);
     s.userData.vi = i; handleGroup.add(s);
-    // Midpoint on every edge. Double-click one and it becomes a real corner -
-    // the usual way to add detail where a boundary bends.
+    // A dot on every edge. PRESS one and it becomes a real corner that you are
+    // already dragging - one motion, no double-click. The previous version made
+    // this a double-click on a 17 ft sphere and nobody ever hit it.
     const q = ring[(i + 1) % ring.length];
     const mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
     const w3 = lonlatToWorld(mid[0], mid[1]);
     const s2 = new THREE.Mesh(gm, new THREE.MeshBasicMaterial({
-      color: 0xffffff, transparent: true, opacity: .45 }));
-    s2.position.set(w3[0], groundAt(w3[0], w3[1]) + 55, w3[1]);
+      color: 0xffe07a, transparent: true, opacity: .92 }));
+    s2.position.set(w3[0], groundAt(w3[0], w3[1]) + R * 2.2, w3[1]);
     s2.userData.mid = i; handleGroup.add(s2);
   });
 }
 
 /* ==================================================== element library */
 const LIB = {
-  lodge:          { label: 'Lodge / barndominium', w: 80, d: 40, h: 26, color: 0x9aa0a5, clear: 130 },
+  main_house:     { label: 'Main house', w: 72, d: 46, h: 27, color: 0x9aa0a5, clear: 140,
+                    anchor: 'none', wantsView: 1 },
+  lodge:          { label: 'Lodge / barndominium', w: 80, d: 40, h: 26, color: 0x9aa0a5, clear: 130,
+                    anchor: 'none', wantsView: 1 },
   equipment_barn: { label: 'Equipment barn', w: 100, d: 60, h: 24, color: 0x8f959a, clear: 140 },
   horse_barn:     { label: 'Horse barn', w: 120, d: 40, h: 22, color: 0x8f959a, clear: 140 },
   covered_arena:  { label: 'Covered arena', w: 200, d: 100, h: 30, color: 0xa2a8ad, clear: 220 },
@@ -470,7 +512,53 @@ const LIB = {
   putting_green:  { label: 'Putting green', kind: 'field', r: 60, color: 0x6f9e58, clear: 80 },
   trail:          { label: 'Trail', kind: 'path', color: 0xa89878, width: 8 },
   driveway:       { label: 'Driveway', kind: 'path', color: 0xb9a888, width: 14 },
+
+  // Added for the intake checklist. Footprints are real feet; `near` is the
+  // preferred distance band from `anchor`, which is what lets an arbitrary list
+  // arrange itself sensibly instead of piling up around the house.
+  garage_shop:    { label: 'Garage / shop', w: 60, d: 40, h: 18, color: 0x8f959a, clear: 100, near: [110, 320] },
+  workshop:       { label: 'Workshop', w: 40, d: 30, h: 16, color: 0x8f959a, clear: 80, near: [120, 340] },
+  hay_barn:       { label: 'Hay barn', w: 80, d: 40, h: 26, color: 0x8f959a, clear: 120, near: [250, 900] },
+  bunkhouse:      { label: 'Bunkhouse', w: 44, d: 26, h: 17, color: 0x9aa0a5, clear: 80, near: [150, 500] },
+  greenhouse:     { label: 'Greenhouse', w: 40, d: 20, h: 13, color: 0xaeb6bb, clear: 60, near: [90, 300] },
+  chicken_coop:   { label: 'Chicken coop', w: 20, d: 12, h: 10, color: 0x8f959a, clear: 40, near: [90, 320] },
+  riding_arena:   { label: 'Riding arena (open)', kind: 'field', r: 130, color: 0xb9a888, clear: 145, near: [180, 700] },
+  pool:           { label: 'Pool', kind: 'field', r: 32, color: 0x3f86b8, clear: 70, near: [80, 220] },
+  tennis_court:   { label: 'Tennis court', w: 120, d: 60, h: 2, color: 0x6b8f6b, clear: 90, near: [130, 500] },
+  pickleball:     { label: 'Pickleball court', w: 64, d: 30, h: 2, color: 0x6b8f6b, clear: 60, near: [110, 400] },
+  shooting_range: { label: 'Shooting range', kind: 'field', r: 110, color: 0xa89878, clear: 130,
+                    near: [700, 2600] },
+  boat_ramp:      { label: 'Boat ramp', w: 20, d: 30, h: 2, color: 0xa08a63, clear: 25,
+                    anchor: 'water', near: [30, 140] },
+  gate_entry:     { label: 'Entry gate', w: 26, d: 8, h: 12, color: 0x7b7f84, clear: 40,
+                    anchor: 'road', near: [20, 220] },
+  observation_tower: { label: 'Observation tower', w: 12, d: 12, h: 34, color: 0x7b7f84, clear: 40,
+                    near: [500, 2600], wantsView: 1 },
+  orchard:        { label: 'Orchard', kind: 'field', r: 150, color: 0x7d9c5c, clear: 165, near: [200, 800] },
+  garden:         { label: 'Kitchen garden', kind: 'field', r: 60, color: 0x86a95f, clear: 75, near: [80, 260] },
 };
+// Repeat counts scale with acreage - one paddock on 20 acres, several on 400.
+LIB.paddock.repeat = 2; LIB.paddock.near = [200, 900];
+LIB.food_plot.repeat = 2; LIB.food_plot.near = [600, 2600]; LIB.food_plot.anchor = 'house';
+LIB.deer_stand.near = [40, 260]; LIB.deer_stand.anchor = 'plot';
+LIB.guest_cabin.repeat = 1; LIB.guest_cabin.near = [180, 700]; LIB.guest_cabin.wantsView = 1;
+LIB.equipment_barn.near = [200, 700];
+LIB.horse_barn.near = [200, 800];
+LIB.covered_arena.near = [250, 900];
+LIB.skinning_shed.near = [120, 500];
+LIB.pavilion.near = [90, 400]; LIB.pavilion.wantsView = 1;
+LIB.fire_pit.near = [70, 280]; LIB.fire_pit.wantsView = 1;
+LIB.putting_green.near = [90, 350];
+LIB.dock.anchor = 'water'; LIB.dock.near = [20, 130];
+
+// Anything the client named that is not in the library above arrives as a
+// custom block with a real footprint, worked out at intake. A grey volume of
+// the right size in the right place is all the image model needs; it does not
+// need us to have modelled a chapel.
+if (P.custom) for (const k in P.custom) {
+  const c = P.custom[k];
+  LIB[k] = Object.assign({ color: 0x9aa0a5, clear: Math.max(50, (c.w || 40) * 1.4) }, c);
+}
 // A "kit" drops a whole concept at once, offsets in real feet from where you click.
 // It is a starting arrangement to nudge, not an answer.
 const KITS = {
@@ -924,6 +1012,208 @@ function autoSite(concept) {
   toast('Auto-sited on ' + acres.toFixed(0) + ' ac: ' + log.join(', ') + '. Drag anything to adjust.');
 }
 
+/* ------------------------------------------- build the client's own list */
+// The concept buttons place a stock arrangement. This places THE LIST - exactly
+// the structures the client named at intake, nothing else, nothing missing.
+//
+// It is a scoring pass, not a table of offsets. Every element carries a
+// preferred distance band from what it belongs near ('house', 'water', 'road',
+// or nothing), and the siter walks the parcel looking for the spot with the best
+// combined score: gentle enough ground, inside the line with room for the
+// footprint, the right distance from its anchor, and clear of everything already
+// down. That is what makes an arbitrary list work instead of only the five
+// arrangements someone thought of in advance.
+function anchorFor(spec) { return spec.anchor || 'house'; }
+
+function scoreSpot(x, z, key, ctx) {
+  const spec = LIB[key];
+  const foot = spec.kind === 'field' ? spec.r : Math.max(spec.w || 40, spec.d || 40) / 2;
+  const inset = Math.max(60, foot * 1.15);
+  if (!fits(x, z, inset)) return -1e9;
+
+  let s = 0;
+  const slope = gridSlope(
+    Math.round(worldToUV(x, z)[0] * (COLS - 1)),
+    Math.round(worldToUV(x, z)[1] * (ROWS - 1)));
+  // Fields tolerate a slope a building does not.
+  const slopeCap = spec.kind === 'field' ? 0.20 : 0.11;
+  if (slope > slopeCap) return -1e9;
+  s -= slope * 400;
+
+  // Nothing on top of anything else.
+  for (const p of placed) {
+    const ps = LIB[p.key] || {};
+    if (ps.kind === 'path') continue;
+    const pf = ps.kind === 'field' ? ps.r : Math.max(ps.w || 40, ps.d || 40) / 2;
+    const gap = Math.hypot(x - p.x, z - p.z) - foot - pf;
+    if (gap < 45) return -1e9;
+    if (gap < 160) s -= (160 - gap) * 0.5;
+  }
+
+  const band = spec.near || [150, 900];
+  const anch = anchorFor(spec);
+  let ax = null, az = null;
+  if (anch === 'house' && ctx.house) { ax = ctx.house.x; az = ctx.house.z; }
+  else if (anch === 'water' && ctx.water) { ax = ctx.water.x; az = ctx.water.z; }
+  else if (anch === 'road' && ctx.road) { ax = ctx.road.x; az = ctx.road.z; }
+  else if (anch === 'plot' && ctx.plot) { ax = ctx.plot.x; az = ctx.plot.z; }
+  if (ax !== null) {
+    const d = Math.hypot(x - ax, z - az);
+    const mid = (band[0] + band[1]) / 2;
+    if (d < band[0]) s -= (band[0] - d) * 1.2;
+    else if (d > band[1]) s -= (d - band[1]) * 0.55;
+    else s += 90 - Math.abs(d - mid) / 8;
+  }
+
+  // A view is worth something to anything people sit in.
+  if (spec.wantsView) {
+    const h = groundAt(x, z);
+    let above = 0;
+    for (const dd of [[420, 0], [-420, 0], [0, 420], [0, -420]])
+      if (h > groundAt(x + dd[0], z + dd[1]) + 8) above++;
+    s += above * 16;
+    if (ctx.water) {
+      const d = Math.hypot(x - ctx.water.x, z - ctx.water.z);
+      if (d > 220 && d < 950 && h > ctx.water.level + 12) s += 40;
+    }
+  }
+  return s;
+}
+
+function autoSiteWish(keys, quiet) {
+  placedGroup.clear(); placed.length = 0; pathBuf = { key: null, pts: [] };
+  buildTrees();
+
+  const want = keys.filter(k => LIB[k]);
+  const missing = keys.filter(k => !LIB[k]);
+  const acres = ringAcres(ring);
+  const ctx = {};
+  const log = [];
+
+  // A denser candidate grid than the concept siter uses, because an arbitrary
+  // list can need a dozen distinct good spots rather than four.
+  const cand = [];
+  for (let r = 2; r < ROWS - 2; r += 4) for (let c = 2; c < COLS - 2; c += 4) {
+    const w2 = uvToWorld(c / (COLS - 1), r / (ROWS - 1));
+    if (fits(w2[0], w2[1], 70)) cand.push(w2);
+  }
+  if (!cand.length) { toast('The property line does not enclose any mapped ground.'); return; }
+
+  // 1. Water first. Everything with a view orients to it, and it is the one
+  //    element the terrain can refuse outright.
+  if (want.includes('pond')) {
+    const conv = cand.map(w => ({ w: w, c: convergence(w[0], w[1]) }))
+                     .filter(o => o.c >= 5).sort((a, b) => b.c - a.c).slice(0, 110);
+    let best = null;
+    for (const o of conv) {
+      const f = findBasin(o.w[0], o.w[1], 14, true);
+      if (f && !f.edge && f.acres > 0.6 && f.acres < 13 && (!best || f.acres > best.f.acres))
+        best = { f: f, x: o.w[0], z: o.w[1] };
+    }
+    if (best) {
+      addElement('pond', best.x, best.z, true, { depth: best.f.dam, confine: true });
+      ctx.water = { x: best.x, z: best.z, level: best.f.level };
+      log.push('pond ' + best.f.acres.toFixed(1) + ' ac');
+    } else {
+      log.push('no ground here will hold a pond');
+    }
+  }
+
+  // 2. The main building, whichever one that is on this list.
+  const HOUSE_ORDER = ['main_house', 'lodge', 'guest_cabin', 'bunkhouse', 'pavilion'];
+  const houseKey = HOUSE_ORDER.find(k => want.includes(k)) ||
+                   want.find(k => LIB[k] && !LIB[k].kind);
+  if (houseKey) {
+    let best = null;
+    for (const w of cand) {
+      const s = scoreLodge(w[0], w[1], ctx.water ? { f: { level: ctx.water.level }, x: ctx.water.x, z: ctx.water.z } : null);
+      if (s > -900 && (!best || s > best.s)) best = { s: s, x: w[0], z: w[1] };
+    }
+    if (best) {
+      addElement(houseKey, best.x, best.z, true);
+      ctx.house = { x: best.x, z: best.z };
+      log.push(LIB[houseKey].label.toLowerCase() + ' at ' + Math.round(groundAt(best.x, best.z)) + ' ft');
+    }
+  }
+  if (!ctx.house) ctx.house = { x: ringCentreXZ()[0], z: ringCentreXZ()[1] };
+
+  // 3. The drive, from a real public road to the main building.
+  if (want.includes('driveway') || houseKey) {
+    const road = nearestRoadPoint(ctx.house.x, ctx.house.z);
+    if (road) {
+      ctx.road = { x: road.x, z: road.z };
+      const path = routeDrive(road.x, road.z, ctx.house.x, ctx.house.z);
+      if (path && path.length > 2) {
+        const len = layPath('driveway', path, road.name);
+        log.push('drive ' + Math.round(len) + ' ft from ' + (road.name || 'the road'));
+      }
+    }
+  }
+
+  // 4. Everything else, biggest first - a covered arena needs the one big flat
+  //    bench and a fire pit will fit anywhere left over.
+  const rest = want.filter(k => k !== houseKey && k !== 'pond' && k !== 'driveway' && k !== 'trail');
+  rest.sort((a, b) => {
+    const fa = LIB[a].kind === 'field' ? LIB[a].r * 2 : Math.max(LIB[a].w || 0, LIB[a].d || 0);
+    const fb = LIB[b].kind === 'field' ? LIB[b].r * 2 : Math.max(LIB[b].w || 0, LIB[b].d || 0);
+    return fb - fa;
+  });
+  const scale = THREE.MathUtils.clamp(acres / 160, 0.5, 2.6);
+  for (const k of rest) {
+    const spec = LIB[k];
+    if (spec.kind === 'path') continue;
+    // Anything you would naturally have more than one of scales with the parcel.
+    const copies = spec.repeat ? Math.max(1, Math.round(spec.repeat * scale)) : 1;
+    for (let n = 0; n < copies; n++) {
+      let best = null;
+      for (const w of cand) {
+        const s = scoreSpot(w[0], w[1], k, ctx);
+        if (s > -1e8 && (!best || s > best.s)) best = { s: s, x: w[0], z: w[1] };
+      }
+      if (!best) { if (n === 0) log.push('no room left for ' + spec.label.toLowerCase()); break; }
+      addElement(k, best.x, best.z, true);
+      // A stand belongs beside the plot it watches, so the plot becomes its anchor.
+      if (k === 'food_plot') ctx.plot = { x: best.x, z: best.z };
+    }
+  }
+
+  // 5. A trail loop, if they asked for one, tying the far corners back to the house.
+  if (want.includes('trail')) {
+    const far = placed.filter(p => p.key === 'food_plot' || p.key === 'deer_stand' ||
+                                   p.key === 'pond' || p.key === 'guest_cabin');
+    let n = 0;
+    for (const t of far.slice(0, 3)) {
+      const path = routeDrive(ctx.house.x, ctx.house.z, t.x, t.z);
+      if (path && path.length > 2) { layPath('trail', path, null); n++; }
+    }
+    if (n) log.push(n + ' trail' + (n === 1 ? '' : 's'));
+  }
+
+  refreshList();
+  const msg = 'Built your list on ' + acres.toFixed(0) + ' ac: ' + log.join(', ') +
+    '. Drag anything to move it.' +
+    (missing.length ? '  (Not in the library: ' + missing.join(', ') + ')' : '');
+  if (!quiet) toast(msg);
+  return { placed: placed.length, missing: missing };
+}
+
+// Shared by the drive and the trails, because they differ only in width.
+function layPath(key, path, roadName) {
+  const spec = LIB[key];
+  const v = path.map(p => new THREE.Vector3(p[0], groundAt(p[0], p[1]) + 4, p[1]));
+  const curve = new THREE.CatmullRomCurve3(v, false, 'catmullrom', .3);
+  const mesh = new THREE.Mesh(
+    new THREE.TubeGeometry(curve, v.length * 20, spec.width / 2, 4, false),
+    new THREE.MeshStandardMaterial({ color: spec.color, roughness: 1, flatShading: true }));
+  mesh.receiveShadow = true; placedGroup.add(mesh);
+  let len = 0; const cp = curve.getPoints(160);
+  cp.forEach((p, i) => { if (i) len += p.distanceTo(cp[i - 1]); hideTreesNear(p.x, p.z, spec.width * 2.4); });
+  placed.push({ key: key, label: spec.label, x: path[Math.floor(path.length / 2)][0],
+                z: path[Math.floor(path.length / 2)][1], obj: mesh,
+                note: Math.round(len) + ' ft' + (roadName ? ' from ' + roadName : '') });
+  return len;
+}
+
 /* ========================================================== picking */
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 function pickGround(ev) {
@@ -939,12 +1229,9 @@ renderer.domElement.addEventListener('dblclick', ev => {
     const hh = ray.intersectObjects(handleGroup.children, false);
     if (hh.length) {
       const ud = hh[0].object.userData;
-      if (ud.mid !== undefined) {
-        const i = ud.mid, q = ring[(i + 1) % ring.length];
-        ring.splice(i + 1, 0, [(ring[i][0] + q[0]) / 2, (ring[i][1] + q[1]) / 2]);
-        drawBoundary(); toast('Corner added — drag it where you want it');
-      } else if (ring.length > 3) {
-        ring.splice(ud.vi, 1); drawBoundary(); toast('Corner removed');
+      if (ud.vi !== undefined) {
+        if (ring.length > 3) { ring.splice(ud.vi, 1); drawBoundary(); toast('Corner removed — Undo puts it back'); }
+        else toast('A boundary needs at least three corners');
       }
       return;
     }
@@ -957,20 +1244,136 @@ renderer.domElement.addEventListener('dblclick', ev => {
 });
 let dragging = null;
 renderer.domElement.addEventListener('pointerdown', ev => {
-  if (!editing) return;
+  if (!editing || picking) return;
   ndc.x = ev.clientX / innerWidth * 2 - 1; ndc.y = -(ev.clientY / innerHeight) * 2 + 1;
   ray.setFromCamera(ndc, camera);
   const h = ray.intersectObjects(handleGroup.children, false);
-  if (h.length) { dragging = h[0].object; controls.enabled = false; }
+  if (!h.length) return;
+  const ud = h[0].object.userData;
+  pushUndo();
+  if (ud.mid !== undefined) {
+    // Pressing a dot turns it into a real corner, and you are already dragging
+    // that corner. Grabbing a dot used to do nothing at all, because it had no
+    // vertex index and the drag wrote to ring[undefined].
+    const i = ud.mid, q = ring[(i + 1) % ring.length];
+    ring.splice(i + 1, 0, [(ring[i][0] + q[0]) / 2, (ring[i][1] + q[1]) / 2]);
+    drawBoundary();
+    dragging = handleGroup.children.find(o => o.userData.vi === i + 1) || null;
+    if (dragging) { controls.enabled = false; toast('New corner — drag it where the line really runs'); }
+    return;
+  }
+  dragging = h[0].object; controls.enabled = false;
 });
 addEventListener('pointermove', ev => {
-  if (!dragging) return;
+  if (!dragging || dragging.userData.vi === undefined) return;
   const p = pickGround(ev); if (!p) return;
   ring[dragging.userData.vi] = worldToLonLat(p.x, p.z);
-  dragging.position.set(p.x, groundAt(p.x, p.z) + 60, p.z);
+  dragging.position.set(p.x, dragging.position.y, p.z);
+  el('s-area').textContent = ringAcres(ring).toFixed(1) + ' ac';
 });
 addEventListener('pointerup', () => {
   if (dragging) { dragging = null; controls.enabled = true; drawBoundary(); }
+});
+
+/* ------------------------------------------------------- the view point */
+// Orbit controls swing around one pivot. By default that pivot is the middle of
+// the property, which is right for a first look and useless the moment you want
+// to study the pond or a far corner.
+//
+// So the pivot is a thing you set. Press the button, the cursor turns into a
+// crosshair, click the spot you care about, and the whole view slides over so
+// that spot is the centre - same angle, same height, so nothing jumps. From
+// there dragging circles it and the wheel zooms into it.
+//
+// Earlier this was a WASD fly mode. It was more powerful and much worse: it
+// asked people to learn a control scheme to answer the question "what does it
+// look like from over there".
+let picking = false;
+let glide = null;          // an in-flight camera move
+const HOME = { x: 0, z: 0 };
+let pivotSet = false;
+
+function setPicking(on) {
+  picking = on;
+  document.body.classList.toggle('picking', on);
+  el('pickbar').style.display = on ? 'block' : 'none';
+  el('pickbtn').classList.toggle('on', on);
+}
+
+// Slide rather than teleport. A 0.7 s move is the difference between "the view
+// moved" and "something broke".
+function glideTo(tx, ty, tz, pull) {
+  const from = { c: camera.position.clone(), t: controls.target.clone() };
+  const dt = new THREE.Vector3(tx, ty, tz).sub(from.t);
+  const to = { c: from.c.clone().add(dt), t: new THREE.Vector3(tx, ty, tz) };
+  if (pull) {
+    // Ease a little closer as well, so it reads as "you went there", but never
+    // so close that the parcel disappears.
+    const dir = to.c.clone().sub(to.t);
+    const d = dir.length();
+    dir.setLength(Math.max(controls.minDistance * 2.2, d * pull));
+    to.c.copy(to.t).add(dir);
+  }
+  glide = { from: from, to: to, t: 0, start: null };
+}
+
+// Progress comes from the clock, not from accumulated frame time. On a big
+// parcel in software rendering the frame rate drops far enough that a
+// per-frame counter turns a 0.7 s move into a five second crawl.
+function stepGlide(now) {
+  if (!glide) return;
+  if (glide.start == null) glide.start = now;
+  glide.t = Math.min(1, (now - glide.start) / 700);
+  const e = glide.t < 0.5 ? 2 * glide.t * glide.t : 1 - Math.pow(-2 * glide.t + 2, 2) / 2;
+  camera.position.lerpVectors(glide.from.c, glide.to.c, e);
+  controls.target.lerpVectors(glide.from.t, glide.to.t, e);
+  controls.update();
+  if (glide.t >= 1) glide = null;
+}
+
+function setViewPoint(p, quiet) {
+  glideTo(p.x, groundAt(p.x, p.z) + 30, p.z, 0.82);
+  pivotSet = true;
+  el('resetview').style.display = '';
+  if (quiet) return;
+  // The explainer earns its place once. After that it is in the way, so the
+  // same message arrives as a toast.
+  if (!setViewPoint._told) { setViewPoint._told = true; openModal('pivotmodal'); }
+  else toast('View point moved — drag to circle it, scroll to zoom into it');
+}
+
+function resetViewPoint() {
+  // flyTo() snaps. Let it compute the default framing, steal the answer, put the
+  // camera back, and glide there instead - a snap here feels like a crash.
+  const keep = { c: camera.position.clone(), t: controls.target.clone() };
+  flyTo(180, 34, .86);
+  const dest = { c: camera.position.clone(), t: controls.target.clone() };
+  camera.position.copy(keep.c); controls.target.copy(keep.t); controls.update();
+  glide = { from: keep, to: dest, t: 0, start: null };
+  pivotSet = false;
+  el('resetview').style.display = 'none';
+  toast('Back to the middle of the property');
+}
+
+el('pickbtn').onclick = () => setPicking(!picking);
+el('resetview').onclick = resetViewPoint;
+addEventListener('keydown', e => {
+  if (e.key === 'Escape' && picking) setPicking(false);
+});
+
+renderer.domElement.addEventListener('click', ev => {
+  if (picking) {
+    const p = pickGround(ev);
+    if (!p) { toast('That is off the map — click on the ground'); return; }
+    setPicking(false);
+    setViewPoint(p);
+    return;
+  }
+  // Shortcut for anyone who finds it: same thing without arming the button.
+  if (ev.shiftKey) {
+    const p = pickGround(ev);
+    if (p) setViewPoint(p);
+  }
 });
 
 /* =============================================================== UI */
@@ -1027,6 +1430,21 @@ function refreshList() {
   });
 }
 refreshList();
+
+/* ------------------------------------------------- the client's own list */
+// If the intake captured a list of structures, that list is the first thing on
+// screen and one button builds it. The stock concepts stay underneath for
+// people who did not name anything.
+(function wishUI() {
+  const box = el('wishbox');
+  const wish = (P.wish || []).filter(k => LIB[k]);
+  const unknown = (P.wish || []).filter(k => !LIB[k]);
+  if (!wish.length) { box.style.display = 'none'; return; }
+  el('wishitems').innerHTML = wish.map(k =>
+    '<span class="wchip">' + LIB[k].label + '</span>').join('') +
+    (unknown.length ? '<span class="wchip miss">not in the library: ' + unknown.join(', ') + '</span>' : '');
+  el('wishbtn').onclick = () => autoSiteWish(P.wish || []);
+})();
 
 /* ---------------------------------------------------- hover labels */
 const labelLayer = el('labels');
@@ -1095,24 +1513,64 @@ function visibleKeys() {
   for (const p of placed) { v.set(p.x, groundAt(p.x, p.z), p.z); if (f.containsPoint(v)) set.add(p.key); }
   return Array.from(set);
 }
+// The detailed option spells out where every numbered thing sits in the frame
+// and where it sits on the ground. It is verbose on purpose: a model that has
+// been told "3 is horizontally centred, lower middle, 640 ft south-west of the
+// house and 37 ft below it" does not slide the barn up the hill to balance the
+// composition.
+function placementBlock() {
+  if (!LASTPLAN.length) return '';
+  const rows = LASTPLAN.map(o => {
+    const spec = LIB[o.key] || {};
+    const size = spec.kind === 'field' ? Math.round(spec.r * 2) + ' ft across'
+               : spec.w ? spec.w + ' x ' + spec.d + ' ft, about ' + spec.h + ' ft tall'
+               : (o.note || '');
+    const where = 'IN FRAME: ' + framePos(o.nx, o.ny) + ' (' +
+      Math.round(o.nx * 100) + '% across, ' + Math.round(o.ny * 100) + '% down)';
+    const ground = o.dist
+      ? 'ON THE GROUND: ' + o.dist + ' ft ' + o.compass + ' of the main building, ' +
+        (o.drop > 8 ? Math.abs(o.drop) + ' ft below it' :
+         o.drop < -8 ? Math.abs(o.drop) + ' ft above it' : 'at much the same level') +
+        ', ' + o.elev + ' ft elevation'
+      : 'ON THE GROUND: the main building, at ' + o.elev + ' ft elevation';
+    return o.n + '. ' + o.label.toUpperCase() + (size ? ' - ' + size : '') +
+           '\n   ' + where + '\n   ' + ground;
+  });
+  return 'EXACT PLACEMENT - the numbers match the labels in Image 1. Every one of these\n' +
+         'must appear at the position described. Do not move, merge, omit or add to this list.\n' +
+         rows.join('\n') + '\n\n';
+}
+
 function buildPrompt() {
   const lines = visibleKeys().map(k => LOOKS[k]).filter(Boolean).map(s => '- ' + s);
   if (!lines.length) lines.push('- (no built elements in frame; render the land as it is)');
   const agl = Math.round(camera.position.y - groundAt(camera.position.x, camera.position.z));
   const d = new THREE.Vector3(); camera.getWorldDirection(d);
   const pitch = Math.round(THREE.MathUtils.radToDeg(Math.asin(-d.y)));
-  const labelled = el('shotmode') && el('shotmode').value === 'labelled';
+  const mode = el('shotmode') ? el('shotmode').value : 'arrows';
+  const labelled = mode !== 'clean';
+  const arrows = mode === 'arrows';
+  const detailed = el('promptmode') && el('promptmode').value === 'detailed';
 
   // Where in the world this is, from the data rather than from memory. Region
   // and canopy density change the vegetation, the light and the architecture the
   // model reaches for, and it is the cheapest accuracy you can buy in a prompt.
   const pl = P.place || {};
   const where = pl.state ? ((pl.county ? pl.county + ', ' : '') + pl.state) : 'the rural United States';
-  const canopy = P.canopy_pct;
+  // Describe the trees that are ON SCREEN, not the ones the survey found. If
+  // the fill slider has been moved, the picture and the prompt have to agree -
+  // an image model handed "32% wooded" alongside a picture of a closed canopy
+  // splits the difference and gets both wrong.
+  const surveyed = P.canopy_pct;
+  const canopy = surveyed == null ? null
+    : treeFill <= 1 ? surveyed * treeFill
+    : surveyed + (95 - surveyed) * Math.min(1, treeFill - 1);
   const cover = canopy == null ? 'mixed woodland and open ground'
-    : canopy > 60 ? 'densely wooded, mostly closed canopy'
-    : canopy > 30 ? 'roughly ' + Math.round(canopy) + '% wooded — timber blocks separated by open pasture'
-    : 'mostly open pasture with scattered timber and hedgerows';
+    : canopy > 78 ? 'heavily wooded, effectively closed canopy across the whole property'
+    : canopy > 55 ? 'densely wooded, mostly closed canopy with a few openings'
+    : canopy > 28 ? 'roughly ' + Math.round(canopy) + '% wooded — timber blocks separated by open pasture'
+    : canopy > 10 ? 'mostly open pasture with scattered timber and hedgerows'
+    : 'open ground with only a thin fringe of trees';
   const relief = P.elev.relief > 200 ? 'steep, strongly folded ground'
     : P.elev.relief > 80 ? 'rolling ground with defined ridges and draws'
     : 'gently rolling, nearly flat ground';
@@ -1123,7 +1581,15 @@ function buildPrompt() {
   const extra = [];
   if (nRoads) extra.push('- Existing public roads run through and past the property. Keep them exactly where they are, including where they leave the frame.');
   if (nStreams) extra.push('- Existing creeks and drainages are shown in blue. Keep their courses exactly.');
-  if (labelled) extra.push('- Image 1 has NAME LABELS drawn over each structure telling you what it is. Use them to decide what each grey volume should become. DO NOT render the labels, the text, or the dark pill shapes behind them - the finished image must contain no text of any kind.');
+  if (canopy != null && Math.abs(canopy - surveyed) > 4) {
+    extra.push('- The tree cover shown is ' + Math.round(canopy) + '%, adjusted by hand from the ' +
+      Math.round(surveyed) + '% the canopy survey recorded. Match the picture, not the survey.');
+  }
+  if (labelled) extra.push('- Image 1 has NUMBERED NAME LABELS over each structure telling you what it is' +
+    (arrows ? ', each joined by a thin white line to a white dot ON the structure it names' : '') +
+    '. Use them to decide what each grey volume should become. DO NOT render the labels, the numbers, the text, the dark pills' +
+    (arrows ? ', the leader lines or the white dots' : '') +
+    ' - the finished image must contain no text or markup of any kind.');
 
   return 'Image 1 is a 3D massing study of a real property, built from real LiDAR terrain,\n' +
 'real tree-canopy data, real public road centrelines and real mapped watercourses.\n' +
@@ -1143,6 +1609,7 @@ function buildPrompt() {
 '  into a lens, do not shrink it, and do not move it uphill.\n' +
 (extra.length ? extra.join('\n') + '\n' : '') +
 '- Do not render any text, label, number, logo or signage anywhere in the image.\n\n' +
+(detailed ? placementBlock() : '') +
 'ELEMENTS VISIBLE IN THIS VIEW:\n' + lines.join('\n') + '\n\n' +
 'CHARACTER: ' + region + ' rural, understated, a working property - not a resort.\n' +
 'Vegetation must match ' + where + ': native species, correct for that latitude and climate.\n' +
@@ -1152,131 +1619,67 @@ function buildPrompt() {
 'No HDR halos, no oversaturation, no lens flare, no vignette, no painterly style, no CGI\n' +
 'plastic sheen.\n\nAspect ratio 16:9. Resolution 2K.';
 }
-const MEM = {};
-function keyGet(p) { const k = 'key_' + p; try { return localStorage.getItem(k) || MEM[k]; } catch (e) { return MEM[k]; } }
-function keySet(p, v) { const k = 'key_' + p; MEM[k] = v; try { localStorage.setItem(k, v); } catch (e) {} }
-
 function openModal(id) { document.querySelectorAll('.modal').forEach(m => m.classList.remove('open')); el(id).classList.add('open'); }
 function closeModals() { document.querySelectorAll('.modal').forEach(m => m.classList.remove('open')); }
 
-/* ------------------------------------------------------------ gallery */
-// Renders come back as base64 in the API response and live only in memory until
-// they are saved. IndexedDB is the right home - localStorage caps around 5 MB,
-// which is roughly one 2K PNG.
-let DB = null;
-function db() {
-  return new Promise((res, rej) => {
-    if (DB) return res(DB);
-    const rq = indexedDB.open('prs_gallery', 1);
-    rq.onupgradeneeded = e => e.target.result.createObjectStore('renders', { keyPath: 'id', autoIncrement: true });
-    rq.onsuccess = e => { DB = e.target.result; res(DB); };
-    rq.onerror = () => rej(new Error('no IndexedDB'));
-  });
-}
-async function galSave(rec) {
-  try { const d = await db();
-    await new Promise(r => { const t = d.transaction('renders', 'readwrite');
-      t.objectStore('renders').add(rec); t.oncomplete = r; });
-    toast('Saved to the gallery');
-  } catch (e) { toast('Could not save: ' + e.message); }
-}
-async function galAll() {
-  try { const d = await db();
-    return await new Promise(r => { const t = d.transaction('renders', 'readonly');
-      const q = t.objectStore('renders').getAll(); q.onsuccess = () => r(q.result || []); });
-  } catch (e) { return []; }
-}
-async function galDel(id) {
-  const d = await db();
-  await new Promise(r => { const t = d.transaction('renders', 'readwrite');
-    t.objectStore('renders').delete(id); t.oncomplete = r; });
-}
-async function showGallery() {
-  const box = el('gallist'); const items = await galAll();
-  el('galcount').textContent = items.length;
-  if (!items.length) { box.innerHTML = '<div class="empty">No renders saved yet. Make one from the screenshot screen and press Save to gallery.</div>'; return; }
-  box.innerHTML = '';
-  items.reverse().forEach(it => {
-    const d = document.createElement('div'); d.className = 'galitem';
-    d.innerHTML = '<img src="' + it.img + '"><div class="gm"><b>' + (it.title || 'Render') +
-      '</b><span>' + (it.when || '') + ' · ' + (it.model || '') + '</span></div>' +
-      '<div class="ga"><a download="render.png">DOWNLOAD</a><button>DELETE</button></div>';
-    d.querySelector('a').href = it.img;
-    d.querySelector('button').onclick = async () => { await galDel(it.id); showGallery(); };
-    box.appendChild(d);
-  });
-}
-
-/* ------------------------------------------------------- render call */
-function dataURLtoBlob(u) {
-  const b = atob(u.split(',')[1]), arr = new Uint8Array(b.length);
-  for (let i = 0; i < b.length; i++) arr[i] = b.charCodeAt(i);
-  return new Blob([arr], { type: 'image/png' });
-}
-async function renderWithAI() {
-  const prov = el('provider').value, key = keyGet(prov);
-  if (!key) { openModal('keymodal'); return; }
-  const btn = el('renderbtn'); btn.disabled = true; btn.textContent = 'RENDERING…';
-  const src = el('shotmode').value === 'labelled' ? (shotLabelled || shotClean) : shotClean;
-  const prompt = el('promptbox').value;
-  let model = '';
-  try {
-    let out;
-    if (prov === 'openai') {
-      model = el('oaimodel').value;
-      const fd = new FormData();
-      fd.append('model', model);
-      fd.append('image[]', dataURLtoBlob(src), 'massing.png');
-      fd.append('prompt', prompt);
-      fd.append('size', '1536x1024');
-      fd.append('quality', 'high');
-      fd.append('n', '1');
-      // gpt-image-2 always runs inputs at high fidelity and rejects the flag.
-      if (model !== 'gpt-image-2') fd.append('input_fidelity', 'high');
-      const r = await fetch('https://api.openai.com/v1/images/edits', {
-        method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: fd });
-      const j = await r.json();
-      if (!r.ok) throw new Error((j.error && j.error.message) || ('HTTP ' + r.status));
-      out = 'data:image/png;base64,' + j.data[0].b64_json;
-    } else {
-      model = el('gemmodel').value;
-      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' +
-        model + ':generateContent?key=' + key, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts: [
-          { text: prompt }, { inline_data: { mime_type: 'image/png', data: src.split(',')[1] } }] }] }) });
-      const j = await r.json();
-      if (!r.ok) throw new Error((j.error && j.error.message) || ('HTTP ' + r.status));
-      const parts = (((j.candidates || [])[0] || {}).content || {}).parts || [];
-      const pt = parts.find(p => p.inline_data || p.inlineData) || {};
-      const data = (pt.inline_data || pt.inlineData || {}).data;
-      if (!data) throw new Error('No image came back — the model may have refused the prompt');
-      out = 'data:image/png;base64,' + data;
-    }
-    el('shotimg').src = out;
-    el('dl').style.display = '';
-    el('dl').href = out;
-    el('dl').download = (P.name || 'property').replace(/\s+/g, '-').toLowerCase() + '-render.png';
-    el('savegal').style.display = '';
-    el('savegal').onclick = () => galSave({ img: out, title: P.name + ' — ' + heading() + ' view',
-      when: new Date().toLocaleString(), model: model });
-    toast('Render returned. Press Save to gallery to keep it.');
-  } catch (e) {
-    toast('Render failed: ' + e.message);
-  }
-  btn.disabled = false; btn.textContent = '✨ RENDER';
-}
-
 /* ---------------------------------------------- capture + labelled PNG */
-// Two images come out of one capture. The clean one is the massing study. The
-// labelled one has each element's name burned into the pixels, because an image
-// model reads text in the reference image and uses it to decide what a grey box
-// is meant to become - a barn and a lodge are the same volume otherwise. The
-// prompt then has to explicitly order the words removed from the output, which
-// is why buildPrompt() adds that clause only in labelled mode.
-let shotClean = null, shotLabelled = null;
+// The capture is the product. An image model has no coordinate system, so the
+// only reliable way to tell it where a barn goes is to show it - and then to
+// name the grey box so it knows a barn is a barn and not a lodge.
+//
+// Three images come out of one capture: clean, numbered names, and numbered
+// names with leader lines to the thing each one names. The prompt comes in two
+// depths, and the detailed one is keyed to the same numbers, so "3" in the
+// picture and "3." in the text are the same building.
+let shotClean = null, shotLabels = null, shotArrows = null;
+let LASTPLAN = [];
 
-function drawLabelledPNG(baseURL) {
+// Work out where every visible element lands in the frame, once, and let both
+// the label drawing and the prompt read from it. Two passes that each compute
+// their own positions is how the words and the text drift apart.
+function labelPlan(imgW, imgH) {
+  const v = new THREE.Vector3();
+  const out = [];
+  const house = placed.find(p => p.key === 'main_house' || p.key === 'lodge');
+  placed.forEach(p => {
+    const spec = LIB[p.key] || {};
+    if (spec.kind === 'path') return;                 // a drive has no one point
+    v.set(p.x, groundAt(p.x, p.z) + 60, p.z).project(camera);
+    if (v.z > 1 || v.x < -1 || v.x > 1 || v.y < -1 || v.y > 1) return;
+    const nx = (v.x + 1) / 2, ny = (-v.y + 1) / 2;
+    const o = {
+      key: p.key, label: p.label, note: p.note || '',
+      ax: nx * imgW, ay: ny * imgH, nx: nx, ny: ny,
+      elev: Math.round(groundAt(p.x, p.z)),
+      x: p.x, z: p.z,
+    };
+    if (house && p !== house) {
+      const dx = p.x - house.x, dz = p.z - house.z;
+      o.dist = Math.round(Math.hypot(dx, dz));
+      const deg = (THREE.MathUtils.radToDeg(Math.atan2(dx, -dz)) + 360) % 360;
+      o.compass = ['north','north-east','east','south-east','south','south-west','west','north-west'
+                  ][Math.round(deg / 45) % 8];
+      o.drop = Math.round(groundAt(house.x, house.z) - o.elev);
+    }
+    out.push(o);
+  });
+  // Number them the way a person reads a picture: left to right, top to bottom.
+  out.sort((a, b) => (a.ny - b.ny) * 1.6 + (a.nx - b.nx));
+  out.forEach((o, i) => o.n = i + 1);
+  return out;
+}
+
+// Where in the frame, in words. An image model does far better with "just left
+// of centre, two thirds down" than with a pixel coordinate.
+function framePos(nx, ny) {
+  const h = nx < 0.2 ? 'far left' : nx < 0.4 ? 'left of centre'
+          : nx < 0.6 ? 'horizontally centred' : nx < 0.8 ? 'right of centre' : 'far right';
+  const v = ny < 0.25 ? 'near the top' : ny < 0.45 ? 'upper middle'
+          : ny < 0.6 ? 'vertically centred' : ny < 0.8 ? 'lower middle' : 'near the bottom';
+  return h + ', ' + v;
+}
+
+function drawLabelledPNG(baseURL, arrows) {
   return new Promise(res => {
     const img = new Image();
     img.onload = () => {
@@ -1284,35 +1687,83 @@ function drawLabelledPNG(baseURL) {
       c.width = img.width; c.height = img.height;
       const g = c.getContext('2d');
       g.drawImage(img, 0, 0);
-      const sx = img.width / innerWidth, sy = img.height / innerHeight;
-      const fs = Math.max(15, Math.round(img.height / 46));
-      g.font = '700 ' + fs + 'px system-ui, -apple-system, Segoe UI, sans-serif';
+
+      // Small. The old size was image height / 46, which put 30 px type on a
+      // 1400 px frame and buried the property under its own captions.
+      const fs = Math.max(10, Math.round(img.height / 72));
+      const pad = Math.round(fs * 0.55), h = Math.round(fs * 1.75);
+      g.font = '600 ' + fs + 'px system-ui, -apple-system, Segoe UI, sans-serif';
       g.textBaseline = 'middle';
-      const v = new THREE.Vector3();
-      const seen = [];
-      placed.forEach(p => {
-        v.set(p.x, groundAt(p.x, p.z) + 80, p.z).project(camera);
-        if (v.z > 1 || v.x < -1 || v.x > 1 || v.y < -1 || v.y > 1) return;
-        let x = (v.x + 1) / 2 * innerWidth * sx;
-        let y = (-v.y + 1) / 2 * innerHeight * sy;
-        // Nudge apart anything that would land on top of a label already drawn.
-        for (let i = 0; i < 40; i++) {
-          if (!seen.some(s => Math.abs(s.x - x) < 200 && Math.abs(s.y - y) < fs * 1.9)) break;
-          y -= fs * 2;
+      g.lineJoin = 'round';
+
+      const plan = labelPlan(img.width, img.height);
+      LASTPLAN = plan;
+      const boxes = [];
+      const hits = (b) => boxes.some(o => !(b.x + b.w < o.x - 4 || b.x > o.x + o.w + 4 ||
+                                            b.y + b.h < o.y - 3 || b.y > o.y + o.h + 3));
+
+      // Candidate offsets around the anchor, nearest first. A leader line only
+      // has to be long enough to clear its neighbours.
+      // The nearest ring starts well clear of the anchor on purpose. Sit a label
+      // right on top of the thing it names and the leader line disappears under
+      // the pill, which is how the arrow mode ended up looking identical to the
+      // plain one.
+      const RING = [];
+      for (const r of [3.0, 4.2, 5.6, 7.2, 9.5, 12]) {
+        for (const a of [-90, -62, -118, -38, -142, -20, -160, 0, 180, 45, 135, 90]) {
+          RING.push([Math.cos(a * Math.PI / 180) * fs * r * 1.5, Math.sin(a * Math.PI / 180) * fs * r]);
         }
-        seen.push({ x: x, y: y });
-        const text = p.label.toUpperCase();
-        const w = g.measureText(text).width;
-        const px = 10, h = fs * 1.7;
-        let bx = x - w / 2 - px, by = y - h / 2;
-        bx = Math.max(4, Math.min(bx, img.width - w - px * 2 - 4));
-        by = Math.max(4, Math.min(by, img.height - h - 4));
-        g.fillStyle = 'rgba(12,16,20,.86)';
-        if (g.roundRect) { g.beginPath(); g.roundRect(bx, by, w + px * 2, h, h / 2); g.fill(); }
-        else g.fillRect(bx, by, w + px * 2, h);
-        g.fillStyle = '#ffffff';
-        g.fillText(text, bx + px, by + h / 2);
+      }
+
+      plan.forEach(o => {
+        const text = o.n + ' · ' + o.label.toUpperCase();
+        const w = g.measureText(text).width + pad * 2;
+        let box = null;
+        for (const d of RING) {
+          const b = { x: o.ax + d[0] - w / 2, y: o.ay + d[1] - h / 2, w: w, h: h };
+          if (b.x < 4 || b.y < 4 || b.x + b.w > img.width - 4 || b.y + b.h > img.height - 4) continue;
+          if (hits(b)) continue;
+          box = b; break;
+        }
+        if (!box) {
+          box = { x: Math.min(Math.max(4, o.ax - w / 2), img.width - w - 4),
+                  y: Math.min(Math.max(4, o.ay - h * 2), img.height - h - 4), w: w, h: h };
+        }
+        boxes.push(box);
+        o.box = box;
       });
+
+      // Leader lines first, so the pills sit on top of their own tails.
+      if (arrows) {
+        plan.forEach(o => {
+          const b = o.box;
+          const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+          // Meet the pill at its edge rather than its centre.
+          const dx = o.ax - cx, dy = o.ay - cy, L = Math.hypot(dx, dy) || 1;
+          const ex = cx + dx / L * Math.min(b.w / 2 + 2, L), ey = cy + dy / L * Math.min(b.h / 2 + 2, L);
+          g.strokeStyle = 'rgba(255,255,255,.95)';
+          g.lineWidth = Math.max(1.5, fs / 7);
+          g.beginPath(); g.moveTo(ex, ey); g.lineTo(o.ax, o.ay); g.stroke();
+          g.strokeStyle = 'rgba(12,16,20,.55)';
+          g.lineWidth = Math.max(0.7, fs / 16);
+          g.beginPath(); g.moveTo(ex, ey); g.lineTo(o.ax, o.ay); g.stroke();
+          // A ring on the thing itself, which is the actual "this one" marker.
+          g.beginPath(); g.arc(o.ax, o.ay, Math.max(3, fs * 0.34), 0, 6.283);
+          g.fillStyle = 'rgba(255,255,255,.95)'; g.fill();
+          g.lineWidth = Math.max(1, fs / 10); g.strokeStyle = 'rgba(12,16,20,.8)'; g.stroke();
+        });
+      }
+
+      plan.forEach(o => {
+        const b = o.box;
+        const text = o.n + ' · ' + o.label.toUpperCase();
+        g.fillStyle = 'rgba(12,16,20,.88)';
+        if (g.roundRect) { g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, b.h / 2); g.fill(); }
+        else g.fillRect(b.x, b.y, b.w, b.h);
+        g.fillStyle = '#ffffff';
+        g.fillText(text, b.x + pad, b.y + b.h / 2 + 0.5);
+      });
+
       res(c.toDataURL('image/png'));
     };
     img.onerror = () => res(baseURL);
@@ -1320,20 +1771,23 @@ function drawLabelledPNG(baseURL) {
   });
 }
 
+function currentShot() {
+  const m = el('shotmode') ? el('shotmode').value : 'arrows';
+  return m === 'clean' ? shotClean : m === 'labels' ? (shotLabels || shotClean)
+                                                    : (shotArrows || shotClean);
+}
+
 function syncShotButtons() {
-  const mode = el('shotmode') ? el('shotmode').value : 'clean';
-  const src = mode === 'labelled' ? (shotLabelled || shotClean) : shotClean;
+  const m = el('shotmode') ? el('shotmode').value : 'arrows';
+  const src = currentShot();
   if (src) el('shotimg').src = src;
   const slug = (P.name || 'property').replace(/[^a-z0-9]+/gi, '-').toLowerCase();
-  if (shotClean) { el('dlclean').href = shotClean; el('dlclean').download = slug + '-massing.png'; }
-  if (shotLabelled) { el('dllab').href = shotLabelled; el('dllab').download = slug + '-massing-labelled.png'; }
-  const prov = el('provider') ? el('provider').value : 'gemini';
-  const has = !!keyGet(prov);
-  el('renderbtn').style.display = has ? '' : 'none';
-  el('nokey').style.display = has ? 'none' : '';
-  el('nokey').innerHTML = 'Add a ' + (prov === 'openai' ? 'OpenAI' : 'Gemini') +
-    ' API key from <b>Menu → Image AI keys</b> and this screen will render the photoreal ' +
-    'version for you. Without one, download a PNG and paste the prompt in yourself.';
+  if (src) {
+    el('dlmain').href = src;
+    el('dlmain').download = slug + '-massing-' + m + '.png';
+  }
+  if (shotClean) { el('dlclean').href = shotClean; el('dlclean').download = slug + '-massing-clean.png'; }
+  el('dlclean').style.display = m === 'clean' ? 'none' : '';
   el('promptbox').value = buildPrompt();
 }
 
@@ -1342,11 +1796,15 @@ async function capture() {
   handleGroup.visible = false;
   renderer.render(scene, camera);
   shotClean = renderer.domElement.toDataURL('image/png');
-  shotLabelled = placed.length ? await drawLabelledPNG(shotClean) : shotClean;
+  if (placed.length) {
+    shotArrows = await drawLabelledPNG(shotClean, true);
+    shotLabels = await drawLabelledPNG(shotClean, false);
+  } else {
+    shotArrows = shotLabels = shotClean;
+    LASTPLAN = [];
+  }
   labelLayer.style.display = '';
   handleGroup.visible = editing;
-  el('dl').style.display = 'none';
-  el('savegal').style.display = 'none';
   syncShotButtons();
   openModal('shotmodal');
 }
@@ -1355,26 +1813,18 @@ document.querySelectorAll('[data-close]').forEach(b => b.onclick = closeModals);
 document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => {
   el('menu').classList.remove('open');
   if (b.dataset.open === 'shot') capture();
-  else { openModal(b.dataset.open); if (b.dataset.open === 'galmodal') showGallery(); }
+  else openModal(b.dataset.open);
 });
 el('menubtn').onclick = e => { e.stopPropagation(); el('menu').classList.toggle('open'); };
 addEventListener('click', e => { if (!el('menu').contains(e.target)) el('menu').classList.remove('open'); });
 el('copyprompt').onclick = () => {
   const t = el('promptbox'); t.select(); document.execCommand('copy');
-  el('copyprompt').textContent = 'COPIED'; setTimeout(() => el('copyprompt').textContent = 'COPY PROMPT', 1400);
+  el('copyprompt').textContent = 'COPIED ✓'; setTimeout(() => el('copyprompt').textContent = 'COPY PROMPT', 1400);
 };
+el('undobnd').onclick = undoBoundary;
+el('resetbnd').onclick = resetBoundary;
 el('shotmode').onchange = syncShotButtons;
-el('provider').onchange = () => {
-  el('oaimodel').style.display = el('provider').value === 'openai' ? '' : 'none';
-  el('gemmodel').style.display = el('provider').value === 'openai' ? 'none' : '';
-  syncShotButtons();
-};
-el('savekey').onclick = () => {
-  const p = el('keyprov').value, v = el('keyinput').value.trim();
-  if (v) { keySet(p, v); toast((p === 'openai' ? 'OpenAI' : 'Gemini') + ' key saved in this browser only'); closeModals(); syncShotButtons(); }
-};
-el('keyprov').onchange = () => { el('keyinput').value = keyGet(el('keyprov').value) || ''; };
-el('renderbtn').onclick = renderWithAI;
+el('promptmode').onchange = syncShotButtons;
 
 /* --------------------------------------------------- boundary loading */
 function loadRing(text, label) {
@@ -1386,6 +1836,7 @@ function loadRing(text, label) {
     if (lo > bw - .03 && lo < be + .03 && la > bs - .03 && la < bn + .03) pairs.push([lo, la]);
   }
   if (pairs.length < 4) { toast('No boundary polygon found in ' + label); return; }
+  pushUndo();
   ring = pairs; isPlaceholder = false; drawBoundary();
   toast('Property line replaced — ' + pairs.length + ' points from ' + label);
   closeModals();
@@ -1406,8 +1857,15 @@ el('ponddepth').oninput = e => { pondDepth = +e.target.value; el('ponddepthv').t
 el('treetog').onchange = e => treeGroup.visible = e.target.checked;
 el('ctxtog').onchange = e => contextGroup.visible = e.target.checked;
 el('labeltog').onchange = e => { labelsOn = e.target.checked; updateLabels(); };
-el('edittog').onchange = e => { editing = e.target.checked; drawHandles();
-  toast(editing ? 'Drag the white corner handles to move the property line' : 'Boundary locked'); };
+el('edittog').onchange = e => {
+  editing = e.target.checked;
+  el('editkit').style.display = editing ? '' : 'none';
+  el('boundarybox').classList.toggle('editing', editing);
+  drawHandles();
+  toast(editing
+    ? 'Drag a white ball to move a corner. Press a yellow dot to make a new one.'
+    : 'Property line locked');
+};
 el('resettrees').onclick = () => { buildTrees(); toast('Trees restored'); };
 el('treedens').oninput = e => {
   treeFill = +e.target.value / 100;
@@ -1473,17 +1931,28 @@ if (P.place && P.place.state) {
   el('s-place').textContent = (P.place.county ? P.place.county.replace(' County','') + ', ' : '') + (P.place.state_code || P.place.state);
 }
 if (P.canopy_pct != null) el('s-canopy').textContent = P.canopy_pct + '%';
+if (P.place && P.place.state) {
+  el('p-where').textContent = (P.place.county ? P.place.county + ', ' : '') + P.place.state;
+}
 flyTo(180, 34, .86);
 el('loading').style.display = 'none';
 // Handles for the console and for an agent driving the page headlessly.
 window.PRS = { P: P, CTX: CTX, scene: scene, camera: camera, controls: controls,
-  placed: placed, ring: ring, autoSite: autoSite, findBasin: findBasin, impound: impound,
+  placed: placed, THREE: THREE, autoSite: autoSite, autoSiteWish: autoSiteWish,
+  setViewPoint: setViewPoint, resetViewPoint: resetViewPoint, setPicking: setPicking,
+  ringCentreXZ: ringCentreXZ, glideActive: () => glide ? glide.t.toFixed(2) : null,
+  handleGroup: handleGroup, handleCount: () => handleGroup.children.length,
+  lastPlan: () => LASTPLAN,
+  drawBoundary: drawBoundary, pushUndo: pushUndo, get ring() { return ring; },
+  LIB: LIB, buildTrees: buildTrees,
+  findBasin: findBasin, impound: impound,
   convergence: convergence, scoreLodge: scoreLodge, routeDrive: routeDrive,
   nearestRoadPoint: nearestRoadPoint, addElement: addElement, capture: capture,
   buildPrompt: buildPrompt, uvToWorld: uvToWorld, worldToUV: worldToUV,
   dims: { W: W, D: D, COLS: COLS, ROWS: ROWS } };
-(function animate() {
+(function animate(t) {
   requestAnimationFrame(animate);
+  stepGlide(t || 0);
   controls.update();
   updateLabels(); updateScale();
   const agl = Math.round(camera.position.y - groundAt(camera.position.x, camera.position.z));

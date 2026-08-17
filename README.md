@@ -74,8 +74,8 @@ machine. **Use Claude Code or Codex if you want the HTML file.**
 pip install numpy rasterio shapely
 ```
 
-Python 3.11+. Nothing else, and no API key — keys are only for the optional final
-image-render step and are typed into the page by whoever uses it, never stored here.
+Python 3.11+. Nothing else, and **no API key anywhere** — not for the data, and not
+for the render either. See *Making the photo* below.
 
 ---
 
@@ -85,14 +85,43 @@ Once installed, just say what you want:
 
 > Here's a listing: https://www.land.com/property/… — show me this land in 3D.
 
-The Skill asks five plain-English questions (link, what it's for, what to call it,
-do you have a KML, auto-site or not) and then runs:
+The Skill asks a handful of plain-English questions — the link, what to call it,
+whether you have a KML, and a **tick list of structures** you want to see on the land
+(main house, pond, horse barn, putting green, deer stand, driveway…, plus an open box
+for anything not on the list). Then it runs:
 
 ```bash
-python3 scripts/onboard.py --lat 34.996359 --lon -81.416416 --acres 154 --name "Hickory Grove"
+python3 scripts/onboard.py --lat 34.996359 --lon -81.416416 --acres 154 \
+    --name "Hickory Grove" \
+    --want "main_house,pond,dock,horse_barn,paddock,pool,driveway,trail" \
+    --custom "Chapel:40x28x30"
 ```
 
-Out comes `hickory-grove-3d.html`. Double-click it.
+Out comes `hickory-grove-3d.html`. Double-click it — no server, no install, works
+offline. Hit **BUILD MY LIST** and it arranges your structures on the real terrain:
+water first, then the main building, then the drive routed from a real public road,
+then everything else biggest-first. Nothing lands on top of anything else and nothing
+lands outside the property line.
+
+Anything you named that isn't in the element library arrives as a grey volume of the
+right size in the right place, which is all an image model needs.
+
+### Making the photo
+
+The capture button gives you two PNGs and a written prompt — it does **not** call a
+render API, and the page never asks anyone for a key. A static HTML file that asks a
+client for a billing key is a support conversation, not a product.
+
+Instead you get click-by-click instructions for pasting the capture into
+**Gemini** (best at keeping buildings and tree lines where they were put — start
+here) or **ChatGPT** (slightly cleaner light, slightly looser about layout). Both have
+free tiers. The guide includes two rescue prompts for the usual failures: a model that
+ignores the reference image, and one that redraws instead of editing.
+
+Labels come in three modes — *names + arrows* (default, each label leader-lined to a
+dot on the thing it names), *names only*, and *clean* — and the prompt in two depths.
+Reach for **highly detailed placement** the moment a render starts sliding buildings
+around; it names every element's position in the frame and on the ground.
 
 You can also drive the scripts directly — see `CLAUDE.md` for the developer loop and
 `SKILL.md` for the full brief.
@@ -104,6 +133,7 @@ You can also drive the scripts directly — see `CLAUDE.md` for the developer lo
 ```
 SKILL.md                    the brief — the agent reads this first
 CLAUDE.md                   operating manual for editing the code
+VERSION                     one line, stamped into every built HTML
 scripts/onboard.py          listing → finished HTML, one command
 scripts/fetch_parcel.py     lat/lon → the county's real property line, owner-grouped
 scripts/fetch_property.py   bbox or KML → terrain, trees, roads, creeks, place
@@ -114,6 +144,9 @@ assets/elements.json        element library, footprints in real feet
 references/                 the deep detail, one file per subject
 vendor/                     three.js 0.185.1, inlined at build time
 ```
+
+Every built HTML carries its version in the top bar, so a screenshot a client sends
+back identifies its own build. The version history is at the bottom of `SKILL.md`.
 
 ## Data sources
 
@@ -148,7 +181,12 @@ This is a working tool, not a finished product. Honest list:
 - **Canopy has a survey date and the ground does not stand still.** Timber gets cut,
   fields grow in. The Tree fill slider adjusts in both directions and the stat line
   always shows how many trees are surveyed versus invented.
-- **The image-render step needs your own Google or OpenAI key**, typed into the page.
+- **The final render is a manual paste into Gemini or ChatGPT.** Deliberate — see
+  *Making the photo*. It means the last step is not automated and not batchable from
+  the page.
+- **There is no fly mode.** It existed and was removed in 1.5.0 because it made people
+  learn a control scheme to answer "what does it look like from over there". The view
+  point picker — click a spot, the view glides over and orbits it — covers the need.
 
 ## Contributing
 
